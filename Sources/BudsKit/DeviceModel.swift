@@ -7,7 +7,13 @@ public enum DeviceFeature: String, Codable, CaseIterable, Sendable {
     case touchLock, advancedTouch, callGestures, swipeGesture, doubleTapVolume, noiseControlCycle
     case findMyBuds, findWhileWearing
     case caseBattery, chargingState
-    case multipoint, spatialAudio, headTracking, fitTest, rename, cradleSerial, usageReport, hotCommand, lighting
+    case multipoint, spatialAudio, headTracking, fitTest, cradleSerial, usageReport
+    /// Hardware-unverified: parsed/displayed read-only; no write command is sent.
+    case rename
+    /// Hardware-unverified: parsed/displayed read-only; no write command is sent.
+    case hotCommand
+    /// Hardware-unverified: parsed/displayed read-only; no write command is sent.
+    case lighting
     case firmwareUpdates, batteryType, buildInfo, pairingMode, seamlessConnection
 
     public var title: String {
