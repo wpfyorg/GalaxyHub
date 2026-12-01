@@ -10,6 +10,27 @@ project.
 
 ![Buds Hub popover](docs/popover.png)
 
+## Install
+
+Download `BudsHub-<version>.dmg` from the
+[GitHub Releases page](https://github.com/wpfyorg/GalaxyHub/releases). Open the
+disk image and drag **Buds Hub** to **Applications**.
+
+The app is ad-hoc signed, not notarized, so macOS blocks the first launch. Clear
+it either way:
+
+- Open **System Settings › Privacy & Security**, click **Open Anyway** for Buds
+  Hub and confirm.
+- Or run `xattr -dr com.apple.quarantine "/Applications/Buds Hub.app"`.
+
+The build is a universal binary (Apple silicon and Intel) and needs macOS 14 or
+later. Each release also publishes a `.sha256` file holding
+`<hash>  BudsHub-<version>.dmg`, so you can verify the download:
+
+```sh
+shasum -a 256 -c BudsHub-<version>.dmg.sha256
+```
+
 ## Features
 
 - **Noise control** — Off, ANC and Ambient, with Low/High ANC level on models that
@@ -18,21 +39,28 @@ project.
   battery ring in the menu bar icon.
 - **Equalizer** — Off + the five Samsung presets (Bass boost, Soft, Dynamic, Clear,
   Treble boost) and a 9-band custom EQ on Buds3-generation and newer.
-- **Custom ambient sound**, sidetone, extra-high ambient, detect conversations
-  with timeout, ANC with one earbud, adaptive volume, siren detect, auto pause,
-  speak seamlessly, spatial audio, head tracking and game mode where supported.
+- **Custom ambient sound** per ear plus tone, plus sidetone, extra-high ambient,
+  detect conversations with timeout, ANC with one earbud, adaptive volume, siren
+  detect, auto pause, speak seamlessly, spatial audio, head tracking and call
+  path control where reported.
 - **Gestures** — touchpad lock, single/double/triple/hold toggles, call gestures,
-  volume swipe, double-tap-side volume and per-side touch-and-hold actions.
+  volume swipe, double-tap-side volume, per-side touch-and-hold actions and a
+  touch-and-hold noise control cycle editor.
 - **Find my earbuds** and **fit test** with left/right results.
-- **Device info** — model, firmware, SKU, build, revision, multipoint state.
+- **Device info** — model, firmware and SKU (both ears where they differ), build,
+  revision, earbud serials, case serial and version where supported, and
+  multipoint state.
 - **Global shortcuts** with a HUD, no Accessibility permission required.
 - **Audio focus** — "Use this Mac" takes multipoint audio from the phone, and an
   optional auto-claim watches Mac Now Playing. macOS uses AAC/SBC; Samsung SSC
   24-bit is phone-only. See [docs/AUDIO.md](docs/AUDIO.md).
-- **Auto reconnect** when the buds come back to the Mac, and optional remembered
-  noise/EQ settings per device.
+- **Auto reconnect** when the buds come back to the Mac, and optional
+  remember-settings that restores noise control, equalizer, sound options and
+  gestures on connect.
 - **Multi-device** — detects the model from the vendor SPP UUID product ID, then
   from the firmware SKU, then the name; manual override is available in Settings.
+- **Read-only fields** — lighting (Blade lights), voice wake-up and rename are
+  parsed and shown but never written; they are hardware-unverified.
 - **Developer tools** — live packet log with direction, message names, hex and
   decoded summaries, plus a raw command sender.
 
@@ -80,6 +108,22 @@ The script builds with SwiftPM, generates the icon, writes `Info.plist` and
 ad-hoc signs the bundle. macOS asks for Bluetooth permission once per re-signed
 build; approve it in the system dialog.
 
+`build.sh` reads three environment variables:
+
+- `VERSION` — bundle short version. Defaults to the latest git tag with the
+  leading `v` stripped, else `0.1.0`.
+- `BUILD_NUMBER` — bundle build number. Defaults to `1`.
+- `UNIVERSAL=1` — build arm64 and x86_64 and join them with `lipo`.
+
+Package the built app into a drag-to-install disk image:
+
+```sh
+./scripts/make-dmg.sh
+```
+
+This writes `build/BudsHub-<version>.dmg` and a matching
+`build/BudsHub-<version>.dmg.sha256`.
+
 Development requires a **Swift 6 toolchain** (the test target uses Swift Testing);
 the package itself stays in Swift 5 language mode.
 
@@ -112,6 +156,29 @@ version, so macOS treats the result as a macOS 14 app and keeps the legacy
 appearance. `build.sh` records the selected SDK and is the right path for
 visual checks; the bundled `.app` is the rendered result.
 
+## Tests
+
+135 tests run with:
+
+```sh
+swift test
+```
+
+The suite covers the protocol and model layer: `StatusParserTests` (all 13
+models), `CommandsTests`, `ControllerTests`, `HexTests`, `ProtocolTests` and
+`CoreTests`.
+
+## Releasing
+
+Push a tag `vX.Y.Z`. The release workflow
+([`.github/workflows/release.yml`](.github/workflows/release.yml)) runs the
+tests, builds the universal app, packages the DMG and publishes a GitHub release
+with the DMG and its checksum.
+
+CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs `swift build`,
+`swift test` and `./build.sh` on macOS 26 runners for pushes to `main` and pull
+requests.
+
 ## How it works
 
 1. Open the Samsung SPP service `2e73a4ad-332d-41fc-90e2-16bef06523f2`
@@ -127,10 +194,10 @@ experiments, is in [docs/REVERSE_ENGINEERING.md](docs/REVERSE_ENGINEERING.md).
 
 ## Safety
 
-Buds Hub does not expose firmware flashing, factory reset, pairing-mode writes or
-raw memory/debug commands in the UI. The developer tab can send arbitrary SPP
-messages and is intended for protocol work; unknown commands can change earbud
-behaviour.
+Buds Hub does not expose firmware flashing, factory reset, pairing-mode writes,
+reboot or raw memory/debug commands in the UI. The developer tab can send
+arbitrary SPP messages and is intended for protocol work; unknown commands can
+change earbud behaviour.
 
 The app is unofficial and not affiliated with Samsung.
 

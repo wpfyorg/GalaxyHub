@@ -196,12 +196,55 @@ The parser and command builder take the model into account, so the same UI drive
 the 2019 Buds and the Buds4 Pro without exposing invalid controls. Unknown models
 fall back to a safe modern profile and prompt for an override.
 
+## Noise control cycle (`0x93` SET_TOUCHPAD_OTHER_OPTION)
+
+The touch-and-hold noise-control cycle is written with message `0x93`. The
+encoding depends on the generation, as `NoiseCycleCodec` documents:
+
+* Buds4 family: one canonical bitmask byte per side, `[left, right]`, with
+  ambient 1, adaptive 2, off 4, ANC 8.
+* Buds3 family: one byte per side, `[left, right]`, with ANC 8, off 4 and
+  ambient implied: 12 = ANC + off, 4 = ambient + off, 8 = ANC + ambient.
+* Earlier dual-side models: three booleans `[anc, ambient, off]` per side, left
+  side first. Single-side firmware gets only the first three bytes. Dual-side is
+  keyed by revision: Buds Pro revision ≥ 8, Buds2 revision ≥ 5; the original
+  Buds, Buds+ and Buds Live are single-side.
+
+Status byte 21 carries the current cycle: right side in the low nibble, left in
+the high nibble.
+
+## Custom ambient (`0x82` CUSTOMIZE_AMBIENT)
+
+The payload is `[enabled, left, right, tone]`. Left and right run
+`0...sideMax`, where `sideMax` is `DeviceModel.ambientCustomSideMax` (4 on the
+Buds Pro legacy layout, 2 elsewhere). Tone runs 0 (soft) to 4 (clear) with 2
+neutral.
+
+## Cradle serial (`0xCD`) and debug serial (`0x29`)
+
+`0xCD` replies with 9 ASCII bytes of case software version followed by 11 ASCII
+bytes of case serial (at least 20 bytes). `0x29` replies with 11 ASCII bytes per
+earbud, left then right. `PayloadParser.parseCradle` and `parseSerials` decode
+them.
+
+## Extended status: charging placement
+
+The per-model tail decodes the charging bits. `wearState` and
+`Placement.charging` are derived only after that, so a charging bud reports
+`Placement.charging` instead of the placement nibble.
+
+## Parsed read-only, never written
+
+Lighting (`0x8E`), hot command / voice wake-up (`0x64`), game mode (`0x87`) and
+personal name (`0xD3`) are parsed and shown but never written. They are
+hardware-unverified.
+
 ## Known limits
 
 * Firmware flashing/OTA is intentionally not implemented.
 * Spatial-audio and head-tracking writes are exposed only where the profile says
   they exist; the exact two-byte payload needs per-generation verification.
-* Buds4 blade-light and quick-launch writes are experimental.
+* Buds4 quick-launch writes are experimental; blade-light (`0x8E`) is read-only.
 * `0x60` STATUS_UPDATED is not requested because the tested firmware drops the
   link; the extended status push is used instead.
 * Bluetooth permission must be approved once per signed build.
