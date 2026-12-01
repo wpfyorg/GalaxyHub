@@ -36,7 +36,6 @@ private final class AudioSourceModel: ObservableObject {
 struct MoreControls: View {
     @ObservedObject var buds: BudsController
     @StateObject private var audioSource = AudioSourceModel()
-    @State private var allControlsHovered = false
 
     var body: some View {
         VStack(spacing: 10) {
@@ -58,6 +57,7 @@ struct MoreControls: View {
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(.secondary)
                     .frame(width: 20)
+                    .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 5) {
                         Text("Audio focus")
@@ -72,14 +72,15 @@ struct MoreControls: View {
                                 .font(.subheadline.weight(.medium))
                                 .foregroundStyle(.secondary)
                         }
-                        .accessibilityElement()
-                        .accessibilityLabel(audioSource.macIsSource ? "This Mac is the audio source"
-                                                        : "Audio is routed to another device")
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("Audio source")
+                        .accessibilityValue(audioSource.macIsSource ? "This Mac" : "Another device")
                         .animation(.easeInOut(duration: 0.2), value: audioSource.macIsSource)
                     }
                     Text("Take audio back from the phone")
                         .font(.subheadline).foregroundStyle(.secondary)
-                        .lineLimit(1)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 4)
                 Button("Use this Mac") {
@@ -103,6 +104,7 @@ struct MoreControls: View {
                     .foregroundStyle(buds.findMyBudsActive ? Color.red : Color.secondary)
                     .symbolEffect(.pulse, isActive: buds.findMyBudsActive)
                     .frame(width: 20)
+                    .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Find my earbuds").font(.body.weight(.medium))
                     Text(buds.findMyBudsActive ? "Playing a sound…" : "Only when they are nearby")
@@ -115,6 +117,7 @@ struct MoreControls: View {
                 .buttonStyle(.glass)
                 .controlSize(.small)
                 .tint(buds.findMyBudsActive ? .red : nil)
+                .help(buds.findMyBudsActive ? "Stop the sound" : "Play a sound on the earbuds")
             }
         }
         .animation(.easeInOut(duration: 0.2), value: buds.findMyBudsActive)
@@ -133,19 +136,15 @@ struct MoreControls: View {
                 Image(systemName: "chevron.right")
                     .font(.system(size: 9, weight: .semibold))
                     .foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 6)
             .frame(maxWidth: .infinity)
-            .background {
-                RoundedRectangle(cornerRadius: 8)
-                    .fill(Color.primary.opacity(allControlsHovered ? 0.05 : 0))
-            }
-            .contentShape(RoundedRectangle(cornerRadius: 8))
         }
-        .buttonStyle(.plain)
-        .onHover { allControlsHovered = $0 }
-        .animation(.easeOut(duration: 0.12), value: allControlsHovered)
+        .buttonStyle(.quiet(.rounded(8)))
+        .help("Open every control in Settings")
         .accessibilityLabel("All controls")
+        .accessibilityHint("Opens the Controls tab in Settings")
     }
 }

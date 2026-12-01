@@ -46,9 +46,11 @@ final class StatusItemController: NSObject {
 
     func show() {
         guard !isShowing else { return }
-        let measured = hostingView.fittingSize.height
+        refreshMaxHeight()
+        var measured = MenuBarPanelSizer.lastHeight
+        if measured <= 0 { measured = hostingView.fittingSize.height }
         let height = max(160, (measured.isFinite && measured > 0 ? measured : 400).rounded(.up))
-        setPanelFrame(height: height)
+        setPanelFrame(height: min(height, MenuBarPanelSizer.maxHeight))
         NSApp.activate(ignoringOtherApps: true)
         panel.makeKeyAndOrderFront(nil)
         panel.invalidateShadow()
@@ -120,6 +122,15 @@ final class StatusItemController: NSObject {
         hostingView.frame = NSRect(origin: .zero, size: size)
     }
 
+    /// Space between the menu bar item and the bottom of the visible screen.
+    private func refreshMaxHeight() {
+        guard let button = statusItem.button, let window = button.window else { return }
+        let buttonFrame = window.convertToScreen(button.convert(button.bounds, to: nil))
+        let visible = (window.screen ?? NSScreen.main)?.visibleFrame ?? .zero
+        guard visible.height > 0 else { return }
+        MenuBarPanelSizer.maxHeight = max(200, buttonFrame.minY - 5 - visible.minY - 8)
+    }
+
     private func setPanelFrame(height: CGFloat) {
         guard let button = statusItem.button, let window = button.window else { return }
         let buttonFrame = window.convertToScreen(button.convert(button.bounds, to: nil))
@@ -140,7 +151,8 @@ final class StatusItemController: NSObject {
 
     private func resizePanel(to height: CGFloat) {
         guard isShowing, height.isFinite, height > 0 else { return }
-        let target = height.rounded(.up)
+        refreshMaxHeight()
+        let target = min(height.rounded(.up), MenuBarPanelSizer.maxHeight)
         let frame = panel.frame
         guard abs(frame.height - target) > 0.5 else { return }
         var resized = frame
