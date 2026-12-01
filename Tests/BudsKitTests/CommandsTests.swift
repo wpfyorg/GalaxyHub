@@ -369,16 +369,9 @@ private func le32(_ b: ArraySlice<UInt8>) -> Int32 {
     }
 }
 
-// MARK: - Removable section: gameMode and callPathControl
-// Delete everything below this line if either command is removed from Commands.
+// MARK: - Call path control (gated on the status field)
 
-@Suite struct RemovableCommandsTests {
-    @Test func gameMode() {
-        #expect(Commands.gameMode(true).id == 0x87)
-        #expect(Commands.gameMode(true).payload == [1])
-        #expect(Commands.gameMode(false).payload == [0])
-    }
-
+@Suite struct CallPathCommandTests {
     @Test func callPathControlIsInverted() {
         #expect(Commands.callPathControl(true).id == 0x6E)
         #expect(Commands.callPathControl(true).payload == [0])

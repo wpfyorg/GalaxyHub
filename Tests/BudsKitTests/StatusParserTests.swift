@@ -56,8 +56,9 @@ private func expectCommonHeader(_ s: BudsState, rev: Int) {
     #expect(s.isCoupled)
     #expect(s.mainConnection == 1)
     #expect(s.caseBattery == 60)
-    #expect(s.placementLeft == .wearing)
-    #expect(s.placementRight == .wearing)
+    // Charging bits from the model tail override the wear nibble.
+    #expect(s.placementLeft == (s.leftCharging == true ? .charging : .wearing))
+    #expect(s.placementRight == (s.rightCharging == true ? .charging : .wearing))
     #expect(s.wearState == .both)
 }
 
@@ -967,27 +968,24 @@ private func expectCommonHeader(_ s: BudsState, rev: Int) {
             let s = try #require(parseExt(id, raw))
             #expect(s.rawPayload == raw)
             #expect(s.batteryLeft == 255)
-            #expect(s.placementLeft == .disconnected, "model \(id)") // nibble 0xF is unknown
+            // Nibble 0xF is unknown; models with a charging byte report charging instead.
+            #expect(s.placementLeft == (s.leftCharging == true ? .charging : .disconnected), "model \(id)")
         }
     }
 }
 
-// MARK: - Known parser issues
+// MARK: - Regressions
 
-@Suite struct KnownParserIssueTests {
-    /// Parser issue: `parseExtended` calls `deriveWear` before the model parsers decode the
-    /// charging bits, so a charging bud never gets `Placement.charging` from an extended
-    /// status frame. The basic status path (0x60) does map charging to `.charging`.
-    /// Buds3 Pro rev 6, byte 42 = 0x04 (right charging), placement byte 6 = 0x11:
-    /// expected placementRight == .charging, actual .wearing.
-    /// `isIntermittent` keeps this passing once the parser is fixed.
-    @Test func extendedChargingBitDoesNotUpdatePlacement() throws {
+@Suite struct ExtendedChargingPlacementTests {
+    /// `parseExtended` used to derive placement before the model parsers decoded
+    /// the charging bits, so extended status never reported `.charging`.
+    /// Buds3 Pro rev 6, byte 42 = 0x04 (right charging), placement byte 6 = 0x11.
+    @Test func extendedChargingBitUpdatesPlacement() throws {
         var sets = commonBlock(touch: 0, noise: 1)
         sets[42] = 0x04
         let s = try #require(parseExt(.buds3Pro, ext(size: 57, rev: 6, sets)))
         #expect(s.rightCharging == true)
-        withKnownIssue("placement is derived before charging bits are decoded", isIntermittent: true) {
-            #expect(s.placementRight == .charging)
-        }
+        #expect(s.placementRight == .charging)
+        #expect(s.placementLeft == .wearing)
     }
 }
