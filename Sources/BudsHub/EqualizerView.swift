@@ -12,6 +12,8 @@ struct EqualizerCard: View {
     @State private var draftDirty = false
 
     private let bandLabels = ["60", "120", "250", "500", "1k", "2k", "4k", "8k", "12k"]
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     private let columns = [GridItem(.adaptive(minimum: 66), spacing: 6)]
 
     var body: some View {
@@ -20,27 +22,36 @@ struct EqualizerCard: View {
                 LazyVGrid(columns: columns, spacing: 6) {
                     chip("Off", selected: buds.eqSelection == .off && !showCustomEditor) {
                         buds.setEQOff()
-                        showCustomEditor = false
-                        draftDirty = false
+                        leaveEditor()
                     }
                     ForEach(0..<BudsController.presetNames.count, id: \.self) { index in
                         chip(BudsController.presetNames[index],
                              selected: buds.eqSelection == .preset(index) && !showCustomEditor) {
                             buds.selectEQPreset(index)
-                            showCustomEditor = false
-                            draftDirty = false
+                            leaveEditor()
                         }
                     }
                     if buds.has(.customEqualizer) {
                         chip("Custom", selected: buds.eqSelection == .custom || showCustomEditor) {
-                            showCustomEditor = true
+                            withAnimation(editorAnimation) { showCustomEditor = true }
                             if !draftDirty { draft = incomingBands }
                         }
                     }
                 }
 
-                if buds.has(.customEqualizer) && (showCustomEditor || buds.eqSelection == .custom) {
+                if editorVisible {
                     Divider().opacity(0.5)
+                    HStack {
+                        Text("Custom bands")
+                            .font(.caption).foregroundStyle(.secondary)
+                        Spacer()
+                        if isModified {
+                            Label("Unsaved", systemImage: "circle.fill")
+                                .labelStyle(UnsavedLabelStyle())
+                                .transition(.opacity)
+                        }
+                    }
+                    .frame(height: 14)
                     HStack(spacing: 4) {
                         ForEach(0..<9, id: \.self) { index in
                             VStack(spacing: 3) {
@@ -53,12 +64,6 @@ struct EqualizerCard: View {
                                 }
                                 .frame(height: 64)
                                 .accessibilityLabel("\(bandLabels[index]) hertz")
-                                .accessibilityValue("\(draft[index]) decibels")
-                                .accessibilityAdjustableAction { direction in
-                                    let delta = direction == .increment ? 1 : -1
-                                    draft[index] = min(10, max(-10, draft[index] + delta))
-                                    draftDirty = true
-                                }
                                 Text(bandLabels[index])
                                     .font(.system(size: 10))
                                     .foregroundStyle(.secondary)
@@ -73,18 +78,32 @@ struct EqualizerCard: View {
                         }
                         .buttonStyle(.glass)
                         .controlSize(.small)
+                        .help("Flatten every band to 0 dB")
+                        .disabled(draft.allSatisfy { $0 == 0 })
                         Spacer()
+                        Button("Cancel") {
+                            draft = incomingBands
+                            leaveEditor()
+                        }
+                        .buttonStyle(.glass)
+                        .controlSize(.small)
+                        .help("Discard changes and restore the earbuds' curve")
+                        .keyboardShortcut(.cancelAction)
+                        .disabled(!isModified && buds.eqSelection == .custom)
                         Button("Apply") {
                             buds.applyCustomEQ(bands: draft)
-                            draftDirty = false
-                            showCustomEditor = false
+                            leaveEditor()
                         }
                         .buttonStyle(.glassProminent)
                         .controlSize(.small)
+                        .disabled(!isModified)
                     }
                     .font(.callout)
+                    .transition(.opacity)
                 }
             }
+            .animation(editorAnimation, value: editorVisible)
+            .animation(editorAnimation, value: isModified)
             .onAppear {
                 draft = incomingBands
                 showCustomEditor = buds.eqSelection == .custom
@@ -99,6 +118,24 @@ struct EqualizerCard: View {
                     if !draftDirty { draft = incomingBands }
                 }
             }
+        }
+    }
+
+    private var editorVisible: Bool {
+        buds.has(.customEqualizer) && (showCustomEditor || buds.eqSelection == .custom)
+    }
+
+    /// The draft differs from what the earbuds currently hold.
+    private var isModified: Bool { draft != incomingBands }
+
+    private var editorAnimation: Animation? {
+        reduceMotion ? nil : .snappy(duration: 0.25)
+    }
+
+    private func leaveEditor() {
+        withAnimation(editorAnimation) {
+            showCustomEditor = false
+            draftDirty = false
         }
     }
 
@@ -121,6 +158,7 @@ struct EqualizerCard: View {
                 if selected {
                     Image(systemName: "checkmark.circle.fill")
                         .font(.system(size: 9, weight: .semibold))
+                        .accessibilityHidden(true)
                         .foregroundStyle(Color.accentColor)
                         .transition(.scale(scale: 0.6).combined(with: .opacity))
                 }
@@ -134,10 +172,10 @@ struct EqualizerCard: View {
                 Capsule().strokeBorder(selected ? Color.accentColor.opacity(0.35) : Color.primary.opacity(0.06),
                                        lineWidth: 0.5)
             }
-            .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
-        .animation(.snappy(duration: 0.18), value: selected)
+        .buttonStyle(.quiet(.capsule))
+        .animation(reduceMotion ? nil : .snappy(duration: 0.18), value: selected)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private func gainLabel(_ value: Int) -> String {
@@ -145,10 +183,22 @@ struct EqualizerCard: View {
     }
 }
 
+private struct UnsavedLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 4) {
+            configuration.icon.font(.system(size: 5)).foregroundStyle(Color.orange)
+            configuration.title.font(.caption).foregroundStyle(.secondary)
+        }
+    }
+}
+
 private struct BandSlider: View {
     let value: Int
     let range: ClosedRange<Int>
     let onChange: (Int) -> Void
+
+    @FocusState private var focused: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         GeometryReader { geo in
@@ -161,10 +211,18 @@ private struct BandSlider: View {
                     .fill(Color.accentColor)
                     .frame(width: 4, height: abs(y(value) - y(0)))
                     .offset(y: min(y(value), y(0)))
+                // Zero line: a tick wider than the track so the flat point reads at a glance.
+                Capsule()
+                    .fill(Color.primary.opacity(0.35))
+                    .frame(width: 14, height: 1.5)
+                    .offset(y: y(0) - 0.75)
                 Circle()
                     .fill(.white)
                     .shadow(color: .black.opacity(0.3), radius: 1.5, y: 0.5)
                     .frame(width: 11, height: 11)
+                    .overlay {
+                        if focused { Circle().strokeBorder(Color.accentColor, lineWidth: 2).padding(-2) }
+                    }
                     .offset(y: y(value) - 5.5)
             }
             .frame(maxWidth: .infinity)
@@ -172,12 +230,31 @@ private struct BandSlider: View {
             .gesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { drag in
+                        focused = true
                         let fraction = min(max(drag.location.y / height, 0), 1)
                         let next = range.upperBound - Int((fraction * span).rounded())
                         if next != value { onChange(next) }
                     }
             )
         }
-        .animation(.snappy(duration: 0.1), value: value)
+        .animation(reduceMotion ? nil : .snappy(duration: 0.1), value: value)
+        .focusable()
+        .focusEffectDisabled()
+        .focused($focused)
+        .onKeyPress(.upArrow) { step(1); return .handled }
+        .onKeyPress(.downArrow) { step(-1); return .handled }
+        .onKeyPress(.home) { onChange(0); return .handled }
+        .accessibilityElement()
+        .accessibilityValue(valueText)
+        .accessibilityAdjustableAction { direction in
+            step(direction == .increment ? 1 : -1)
+        }
+    }
+
+    private var valueText: String { value > 0 ? "+\(value) dB" : "\(value) dB" }
+
+    private func step(_ delta: Int) {
+        let next = min(range.upperBound, max(range.lowerBound, value + delta))
+        if next != value { onChange(next) }
     }
 }
