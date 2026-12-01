@@ -67,16 +67,7 @@ struct SoundSettingsCard: View {
                               isOn: Binding(get: { buds.ambientCustomEnabled },
                                             set: { buds.setAmbientCustom(enabled: $0) }))
                     if buds.ambientCustomEnabled {
-                        HStack(spacing: 10) {
-                            Stepper("L \(buds.ambientCustomLeft)", value: Binding(
-                                get: { buds.ambientCustomLeft },
-                                set: { buds.setAmbientCustom(enabled: true, left: $0) }), in: 0...(buds.model?.ambientVolumeMax ?? 2))
-                            Stepper("R \(buds.ambientCustomRight)", value: Binding(
-                                get: { buds.ambientCustomRight },
-                                set: { buds.setAmbientCustom(enabled: true, right: $0) }), in: 0...(buds.model?.ambientVolumeMax ?? 2))
-                        }
-                        .font(.subheadline)
-                        .controlSize(.mini)
+                        ambientTuning
                     }
                 }
 
@@ -134,6 +125,10 @@ struct SoundSettingsCard: View {
                               isOn: Binding(get: { buds.seamlessConnection },
                                             set: { buds.setSeamlessConnection($0) }))
                 }
+                if let callPath = buds.callPathControl {
+                    ToggleRow(title: "Call path control", symbol: "phone.arrow.right",
+                              isOn: Binding(get: { callPath }, set: { buds.setCallPathControl($0) }))
+                }
                 if buds.has(.spatialAudio) {
                     ToggleRow(title: "Spatial audio", symbol: "spatial.audio",
                               isOn: Binding(get: { buds.spatialAudio }, set: { buds.setSpatialAudio($0) }))
@@ -144,6 +139,58 @@ struct SoundSettingsCard: View {
                               isOn: Binding(get: { buds.headTracking }, set: { buds.setHeadTracking($0) }))
                 }
             }
+        }
+    }
+
+    /// Left ear, right ear and tone in one aligned grid. Left/right run
+    /// 0...sideMax; tone runs 0 (soft) to 4 (clear) with 2 as neutral.
+    private var ambientTuning: some View {
+        let sideMax = buds.model?.ambientCustomSideMax ?? 2
+        return Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 6) {
+            GridRow {
+                Text("Left ear").font(.subheadline).foregroundStyle(.secondary)
+                Stepper(value: Binding(get: { buds.ambientCustomLeft },
+                                       set: { buds.setAmbientCustom(enabled: true, left: $0) }),
+                        in: 0...sideMax) {
+                    Text("\(buds.ambientCustomLeft)/\(sideMax)").font(.subheadline.monospacedDigit())
+                }
+                .accessibilityLabel("Left ear ambient level")
+                .accessibilityValue("\(buds.ambientCustomLeft) of \(sideMax)")
+            }
+            GridRow {
+                Text("Right ear").font(.subheadline).foregroundStyle(.secondary)
+                Stepper(value: Binding(get: { buds.ambientCustomRight },
+                                       set: { buds.setAmbientCustom(enabled: true, right: $0) }),
+                        in: 0...sideMax) {
+                    Text("\(buds.ambientCustomRight)/\(sideMax)").font(.subheadline.monospacedDigit())
+                }
+                .accessibilityLabel("Right ear ambient level")
+                .accessibilityValue("\(buds.ambientCustomRight) of \(sideMax)")
+            }
+            GridRow {
+                Text("Tone").font(.subheadline).foregroundStyle(.secondary)
+                HStack(spacing: 6) {
+                    Text("Soft").font(.caption).foregroundStyle(.tertiary)
+                    Slider(value: Binding(get: { Double(buds.ambientTone) },
+                                          set: { buds.setAmbientCustom(enabled: true, tone: Int($0.rounded())) }),
+                           in: 0...Double(DeviceModel.ambientToneMax), step: 1)
+                        .controlSize(.mini)
+                        .accessibilityLabel("Ambient tone")
+                        .accessibilityValue(toneLabel)
+                    Text("Clear").font(.caption).foregroundStyle(.tertiary)
+                }
+            }
+        }
+        .controlSize(.small)
+    }
+
+    private var toneLabel: String {
+        switch buds.ambientTone {
+        case 0: return "Soft, plus 2"
+        case 1: return "Soft, plus 1"
+        case 2: return "Neutral"
+        case 3: return "Clear, plus 1"
+        default: return "Clear, plus 2"
         }
     }
 
@@ -204,13 +251,9 @@ struct GesturesSettingsCard: View {
                               isOn: Binding(get: { buds.doubleTapVolume }, set: { buds.setDoubleTapVolume($0) }))
                 }
 
-                if buds.has(.noiseControlCycle) {
+                if let cap = buds.noiseCycleCapability {
                     Divider().opacity(0.5)
-                    HStack {
-                        Text("Touch & hold cycles").font(.body)
-                        Spacer()
-                        Text(cycleDescription).font(.subheadline).foregroundStyle(.secondary)
-                    }
+                    NoiseCycleEditor(buds: buds, capability: cap)
                 }
             }
         }
@@ -268,15 +311,66 @@ struct GesturesSettingsCard: View {
             .accessibilityLabel("Touch and hold \(side.lowercased()) action")
         }
     }
+}
 
-    private var cycleDescription: String {
-        let bits = buds.cycleBitsRight
-        var modes: [String] = []
-        if bits & 0x01 != 0 { modes.append("Ambient") }
-        if bits & 0x02 != 0 { modes.append("Adaptive") }
-        if bits & 0x04 != 0 { modes.append("Off") }
-        if bits & 0x08 != 0 { modes.append("ANC") }
-        return modes.isEmpty ? "—" : modes.joined(separator: " ↔ ")
+/// Chooses which noise modes touch-and-hold cycles through. Buds4 firmware
+/// takes any set of two or more modes; earlier models only accept one of the
+/// pairs, so those get a menu of pairs instead. Left and right are separate
+/// when the protocol supports it.
+struct NoiseCycleEditor: View {
+    @ObservedObject var buds: BudsController
+    let capability: NoiseCycleCapability
+
+    private var left: NoiseCycleModes { NoiseCycleModes(rawValue: buds.cycleBitsLeft) }
+    private var right: NoiseCycleModes { NoiseCycleModes(rawValue: buds.cycleBitsRight) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Touch & hold cycles").font(.body)
+            HStack(alignment: .top, spacing: 12) {
+                if capability.perSide {
+                    side("Left", current: left) { buds.setNoiseCycle(left: $0.rawValue, right: right.rawValue) }
+                    side("Right", current: right) { buds.setNoiseCycle(left: left.rawValue, right: $0.rawValue) }
+                } else {
+                    side("Both earbuds", current: left) { buds.setNoiseCycle(left: $0.rawValue, right: $0.rawValue) }
+                }
+            }
+            if !capability.pairOnly {
+                Text("Pick at least two modes.").font(.subheadline).foregroundStyle(.tertiary)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func side(_ title: String, current: NoiseCycleModes,
+                      apply: @escaping (NoiseCycleModes) -> Void) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(title).font(.subheadline).foregroundStyle(.secondary)
+            if capability.pairOnly {
+                Picker(title, selection: Binding(get: { current }, set: apply)) {
+                    if !capability.isValid(current) { Text("Not set").tag(current) }
+                    ForEach(capability.pairs, id: \.rawValue) { Text($0.title).tag($0) }
+                }
+                .labelsHidden()
+                .accessibilityLabel("\(title) touch and hold cycle")
+            } else {
+                ForEach(capability.modes, id: \.rawValue) { mode in
+                    // The last two selected modes cannot be unchecked.
+                    let selected = current.contains(mode)
+                    Toggle(mode.title, isOn: Binding(
+                        get: { selected },
+                        set: { on in
+                            var next = current
+                            if on { next.insert(mode) } else { next.remove(mode) }
+                            apply(next)
+                        }))
+                        .toggleStyle(.checkbox)
+                        .disabled(selected && current.count <= 2)
+                        .accessibilityLabel("\(title) cycle includes \(mode.title)")
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -365,8 +459,29 @@ struct DeviceSettingsCard: View {
                 if let firmware = buds.deviceInfo.firmwareLeft {
                     KeyValueRow(key: "Firmware", value: firmware, mono: true)
                 }
+                if let right = buds.deviceInfo.firmwareRight, right != buds.deviceInfo.firmwareLeft {
+                    KeyValueRow(key: "Firmware (R)", value: right, mono: true)
+                }
                 if let sku = buds.deviceInfo.skuLeft {
                     KeyValueRow(key: "SKU", value: sku, mono: true)
+                }
+                if let right = buds.deviceInfo.skuRight, right != buds.deviceInfo.skuLeft {
+                    KeyValueRow(key: "SKU (R)", value: right, mono: true)
+                }
+                if let serial = buds.deviceInfo.serialLeft {
+                    KeyValueRow(key: "Serial (L)", value: serial, mono: true)
+                }
+                if let serial = buds.deviceInfo.serialRight {
+                    KeyValueRow(key: "Serial (R)", value: serial, mono: true)
+                }
+                if buds.has(.cradleSerial), let serial = buds.deviceInfo.cradleSerial {
+                    KeyValueRow(key: "Case serial", value: serial, mono: true)
+                }
+                if buds.has(.cradleSerial), let version = buds.deviceInfo.cradleVersion {
+                    KeyValueRow(key: "Case firmware", value: version, mono: true)
+                }
+                if buds.has(.hotCommand) {
+                    KeyValueRow(key: "Voice wake-up", value: buds.hotCommandEnabled ? "On" : "Off")
                 }
                 if let build = buds.deviceInfo.build {
                     KeyValueRow(key: "Build", value: build, mono: true)

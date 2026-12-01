@@ -94,6 +94,11 @@ public struct DeviceModel: Identifiable, Equatable, Sendable {
     public let ambientVolumeMax: Int
     public let touchMap: [TouchAction: UInt8]
 
+    /// Per-ear custom ambient steps: 0...4 on Buds Pro (legacy layout), 0...2 elsewhere.
+    public var ambientCustomSideMax: Int { id == .budsPro ? 4 : 2 }
+    /// Custom ambient tone steps (0 = softest, 2 = neutral, 4 = clearest).
+    public static let ambientToneMax = 4
+
     public var customEQBands: Int { features.contains(.customEqualizer) ? 9 : 0 }
     public var eqPresetCount: Int { 5 }
     public var legacy: Bool { frameStyle == .legacy }
