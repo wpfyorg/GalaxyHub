@@ -228,7 +228,6 @@ public enum StatusParser {
         s.placementLeft = Placement(rawValue: Int((p[6] & 0xF0) >> 4)) ?? .disconnected
         s.placementRight = Placement(rawValue: Int(p[6] & 0x0F)) ?? .disconnected
         s.caseBattery = Int(p[7])
-        deriveWear(&s)
 
         switch model.id {
         case .budsPlus:
@@ -252,6 +251,9 @@ public enum StatusParser {
         default:
             break
         }
+        // Charging bits are decoded by the per-model parsers above, so the wear
+        // and charging placement must be derived only after they have run.
+        deriveWear(&s)
         return s
     }
 
