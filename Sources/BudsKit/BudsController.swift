@@ -57,8 +57,8 @@ public final class BudsController: ObservableObject {
     @Published public private(set) var seamlessConnection = true
     @Published public private(set) var spatialAudio = false
     @Published public private(set) var headTracking = false
-    /// Reported by the firmware on some models. Hardware-unverified and read-only:
-    /// no write path exists in GalaxyBudsClient, so none is exposed here.
+    /// Reported by the firmware on some models (revision gated). `nil` until the
+    /// earbuds report it; writable through `setCallPathControl(_:)` only then.
     @Published public private(set) var callPathControl: Bool?
 
     @Published public private(set) var eqSelection: EQSelection = .off
@@ -189,7 +189,7 @@ public final class BudsController: ObservableObject {
     public func connect(address: String, demo: Bool = false, modelOverride: DeviceModel? = nil,
                         transport injectedTransport: BudsLink? = nil) {
         if link == .connecting { return }
-        if !demo, bluetoothTransport.isBusy {
+        if !demo, injectedTransport == nil, bluetoothTransport.isBusy {
             lastError = "Bluetooth is still opening the previous connection. Wait a moment and try again."
             return
         }

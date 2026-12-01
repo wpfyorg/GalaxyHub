@@ -235,9 +235,11 @@ The per-model tail decodes the charging bits. `wearState` and
 
 ## Parsed read-only, never written
 
-Lighting (`0x8E`), hot command / voice wake-up (`0x64`), game mode (`0x87`) and
-personal name (`0xD3`) are parsed and shown but never written. They are
-hardware-unverified.
+Lighting (`0x8E`), hot command / voice wake-up (`0x64`) and personal name (`0xD3`)
+are parsed and shown but never written. They are hardware-unverified.
+
+Game mode (`0x87`) was removed: its write payload could not be verified and the
+command used to be sent to every model.
 
 ## Known limits
 

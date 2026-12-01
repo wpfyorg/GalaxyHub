@@ -19,16 +19,17 @@ disk image and drag **Buds Hub** to **Applications**.
 The app is ad-hoc signed, not notarized, so macOS blocks the first launch. Clear
 it either way:
 
-- Open **System Settings › Privacy & Security**, click **Open Anyway** for Buds
-  Hub and confirm.
+- Try to open the app once. macOS refuses, then open **System Settings ›
+  Privacy & Security**, click **Open Anyway** for Buds Hub and confirm.
 - Or run `xattr -dr com.apple.quarantine "/Applications/Buds Hub.app"`.
 
 The build is a universal binary (Apple silicon and Intel) and needs macOS 14 or
-later. Each release also publishes a `.sha256` file holding
-`<hash>  BudsHub-<version>.dmg`, so you can verify the download:
+later. Each release also publishes a `.sha256` file. To verify the download, run
+this in the folder that holds both files (replace `0.2.0` with the version you
+downloaded):
 
 ```sh
-shasum -a 256 -c BudsHub-<version>.dmg.sha256
+shasum -a 256 -c BudsHub-0.2.0.dmg.sha256
 ```
 
 ## Features

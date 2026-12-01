@@ -61,6 +61,7 @@ jobs:
           NOTES
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "build/BudsHub-$VERSION.dmg" "build/BudsHub-$VERSION.dmg.sha256" --clobber
+            gh release edit "$TAG" --notes-file notes.md
           else
             gh release create "$TAG" "build/BudsHub-$VERSION.dmg" "build/BudsHub-$VERSION.dmg.sha256" \
               --title "Buds Hub $VERSION" --notes-file notes.md --verify-tag

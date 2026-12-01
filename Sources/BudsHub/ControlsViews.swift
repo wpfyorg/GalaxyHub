@@ -320,6 +320,9 @@ struct GesturesSettingsCard: View {
 struct NoiseCycleEditor: View {
     @ObservedObject var buds: BudsController
     let capability: NoiseCycleCapability
+    /// Selections that are not yet valid (fewer than two modes). They are kept
+    /// here and only sent once they form a valid cycle.
+    @State private var drafts: [String: NoiseCycleModes] = [:]
 
     private var left: NoiseCycleModes { NoiseCycleModes(rawValue: buds.cycleBitsLeft) }
     private var right: NoiseCycleModes { NoiseCycleModes(rawValue: buds.cycleBitsRight) }
@@ -355,17 +358,25 @@ struct NoiseCycleEditor: View {
                 .accessibilityLabel("\(title) touch and hold cycle")
             } else {
                 ForEach(capability.modes, id: \.rawValue) { mode in
-                    // The last two selected modes cannot be unchecked.
-                    let selected = current.contains(mode)
+                    // A valid cycle always keeps at least two modes, so the last
+                    // two cannot be unchecked. Until the earbuds report a valid
+                    // cycle, picks accumulate in a draft and are sent at two.
+                    let shown = capability.isValid(current) ? current : (drafts[title] ?? current)
+                    let selected = shown.contains(mode)
                     Toggle(mode.title, isOn: Binding(
                         get: { selected },
                         set: { on in
-                            var next = current
+                            var next = shown
                             if on { next.insert(mode) } else { next.remove(mode) }
-                            apply(next)
+                            if capability.isValid(next) {
+                                drafts[title] = nil
+                                apply(next)
+                            } else {
+                                drafts[title] = next
+                            }
                         }))
                         .toggleStyle(.checkbox)
-                        .disabled(selected && current.count <= 2)
+                        .disabled(selected && shown.count <= 2 && capability.isValid(shown))
                         .accessibilityLabel("\(title) cycle includes \(mode.title)")
                 }
             }
