@@ -8,9 +8,9 @@ struct BudsHubApp: App {
     @StateObject private var model = AppModel.shared
 
     var body: some Scene {
-        Settings {
-            SettingsView(model: model)
-        }
+        // The real Settings window is owned by `SettingsWindow`; an App needs
+        // at least one scene.
+        Settings { EmptyView() }
     }
 }
 
