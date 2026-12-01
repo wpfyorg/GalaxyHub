@@ -211,7 +211,10 @@ encoding depends on the generation, as `NoiseCycleCodec` documents:
   Buds, Buds+ and Buds Live are single-side.
 
 Status byte 21 carries the current cycle: right side in the low nibble, left in
-the high nibble.
+the high nibble. On Buds3 and newer the nibbles use the
+canonical mask (ambient 1, adaptive 2, off 4, ANC 8). The live Buds3 Pro capture
+reads `0x99`, ANC + ambient on both sides. The 12/4/8 table above applies only
+to the `0x93` write and its ACK echo.
 
 ## Custom ambient (`0x82` CUSTOMIZE_AMBIENT)
 

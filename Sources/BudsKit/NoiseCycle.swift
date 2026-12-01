@@ -62,8 +62,13 @@ public struct NoiseCycleCapability: Equatable, Sendable {
 ///    ambient implied: 12 = ANC+Off, 4 = Ambient+Off, 8 = ANC+Ambient.
 ///  - Earlier dual-side models: three booleans `[anc, ambient, off]` per side,
 ///    left side first. Single-side firmware gets only the first three bytes.
+///
 /// Status byte 21 holds the current state: right side in the low nibble, left
-/// in the high nibble.
+/// in the high nibble. For Buds3 and newer the nibbles use the canonical mask
+/// (Ambient=1, Adaptive=2, Off=4, ANC=8). This is confirmed by a live Buds3 Pro
+/// capture where the byte is `0x99` (ANC + Ambient on both sides), which the
+/// write table below cannot express. The write table (12/4/8) only applies to
+/// the 0x93 request and its ACK echo.
 public enum NoiseCycleCodec {
     private static func isBuds4Family(_ model: DeviceModel) -> Bool { model.id == .buds4 || model.id == .buds4Pro }
     private static func isBuds3Family(_ model: DeviceModel) -> Bool {
@@ -97,12 +102,12 @@ public enum NoiseCycleCodec {
         -> (left: NoiseCycleModes, right: NoiseCycleModes) {
         let low = raw & 0x0F
         let high = raw >> 4
-        if isBuds4Family(model) {
+        if isBuds4Family(model) || isBuds3Family(model) {
             return (NoiseCycleModes(rawValue: high), NoiseCycleModes(rawValue: low))
         }
-        let right = decodeNibble(low, buds3Family: isBuds3Family(model))
+        let right = decodeNibble(low, buds3Family: false)
         if !isDualSide(model, revision: revision) { return (right, right) }
-        return (decodeNibble(high, buds3Family: isBuds3Family(model)), right)
+        return (decodeNibble(high, buds3Family: false), right)
     }
 
     private static func decodeNibble(_ n: UInt8, buds3Family: Bool) -> NoiseCycleModes {

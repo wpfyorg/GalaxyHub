@@ -143,6 +143,18 @@ private func buds3ProExtendedStatus() -> [UInt8] {
     #expect(link.payloads(for: MsgID.setSidetone) == [[0]])
 }
 
+@Test @MainActor func liveBuds3ProStatusShowsAncAndAmbientCycle() {
+    let (controller, _) = makeController()
+    let link = FakeLink(device: device(model: DeviceCatalog.model(for: .buds3Pro)))
+    controller.connect(address: testAddress, transport: link)
+    link.push(id: MsgID.extendedStatusUpdated, payload: buds3ProExtendedStatus())
+
+    let both = NoiseCycleModes([.anc, .ambient])
+    #expect(controller.cycleBitsLeft == both.rawValue)
+    #expect(controller.cycleBitsRight == both.rawValue)
+    #expect(controller.noiseCycleCapability?.isValid(both) == true)
+}
+
 @Test @MainActor func doesNotRestoreWhenDisabled() {
     let (controller, _) = makeController(remember: false)
     let link = FakeLink(device: device(model: DeviceCatalog.model(for: .buds3Pro)))
@@ -259,9 +271,14 @@ private func buds3ProExtendedStatus() -> [UInt8] {
     let decoded3 = NoiseCycleCodec.decode(echo: [12, 4], model: buds3Pro)
     #expect(decoded3?.left == [.anc, .off])
     #expect(decoded3?.right == [.ambient, .off])
-    let status3 = NoiseCycleCodec.decode(statusByte: 0xC4, model: buds3Pro, revision: 4)
-    #expect(status3.left == [.anc, .off])
-    #expect(status3.right == [.ambient, .off])
+    // Status byte uses the canonical mask. 0x99 is the live Buds3 Pro capture
+    // (R630XXU0AZG2): ANC + Ambient on both sides.
+    let status3 = NoiseCycleCodec.decode(statusByte: 0x99, model: buds3Pro, revision: 4)
+    #expect(status3.left == [.anc, .ambient])
+    #expect(status3.right == [.anc, .ambient])
+    let status3Mixed = NoiseCycleCodec.decode(statusByte: 0xC5, model: buds3Pro, revision: 4)
+    #expect(status3Mixed.left == [.anc, .off])
+    #expect(status3Mixed.right == [.ambient, .off])
 
     // Buds Pro rev 8: three booleans per side, left first.
     #expect(NoiseCycleCodec.encode(left: [.anc, .off], right: [.ambient, .off], model: budsPro, revision: 8)
