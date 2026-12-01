@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import BudsKit
 
@@ -12,7 +13,9 @@ import Testing
     #expect(frame?.payload == [2])
 }
 
-@Test func coreAudioDevicesAreVisible() {
+// Hosted CI runners have no audio output devices.
+@Test(.disabled(if: ProcessInfo.processInfo.environment["CI"] != nil, "No audio hardware on CI"))
+func coreAudioDevicesAreVisible() {
     let devices = MacAudioRouter.outputDevices()
     #expect(!devices.isEmpty)
     #expect(MacAudioRouter.defaultOutputName != nil)
