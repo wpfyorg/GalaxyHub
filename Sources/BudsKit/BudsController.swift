@@ -538,7 +538,10 @@ public final class BudsController: ObservableObject {
         switch frame.id {
         case MsgID.extendedStatusUpdated, MsgID.statusUpdated:
             if let state = StatusParser.parse(frame: frame, model: model ?? DeviceCatalog.model(for: .buds3Pro)) {
-                sawStatusSinceConnect = true
+                // Only the extended status reports the settings that saved
+                // values are compared against; basic status leaves them at
+                // their reset defaults and would wrongly skip a restore.
+                if frame.id == MsgID.extendedStatusUpdated { sawStatusSinceConnect = true }
                 apply(state)
                 if !didHandshake { handshake() }
                 restoreSavedValuesIfNeeded()

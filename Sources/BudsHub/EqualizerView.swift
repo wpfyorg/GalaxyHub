@@ -96,7 +96,9 @@ struct EqualizerCard: View {
                         }
                         .buttonStyle(.glassProminent)
                         .controlSize(.small)
-                        .disabled(!isModified)
+                        // An unchanged draft can still activate the stored curve
+                        // when a preset or Off is currently selected.
+                        .disabled(!isModified && buds.eqSelection == .custom)
                     }
                     .font(.callout)
                     .transition(.opacity)

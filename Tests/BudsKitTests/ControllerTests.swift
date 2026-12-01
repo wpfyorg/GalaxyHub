@@ -127,6 +127,22 @@ private func buds3ProExtendedStatus() -> [UInt8] {
     #expect(link.frames().count == restoredCount)
 }
 
+@Test @MainActor func basicStatusDoesNotConsumeRestore() {
+    let (controller, store) = makeController(remember: true)
+    store.update(for: testAddress) { $0.sidetone = false }
+    let link = FakeLink(device: device(model: DeviceCatalog.model(for: .buds3Pro)))
+    controller.connect(address: testAddress, transport: link)
+    link.sent.removeAll()
+
+    // Basic status carries no sound settings, so nothing may be compared yet.
+    link.push(id: MsgID.statusUpdated, payload: [4, 80, 75, 1, 1, 0x11, 60, 0])
+    #expect(link.payloads(for: MsgID.setSidetone).isEmpty)
+
+    // The extended status reports sidetone on; the saved "off" is restored.
+    link.push(id: MsgID.extendedStatusUpdated, payload: buds3ProExtendedStatus())
+    #expect(link.payloads(for: MsgID.setSidetone) == [[0]])
+}
+
 @Test @MainActor func doesNotRestoreWhenDisabled() {
     let (controller, _) = makeController(remember: false)
     let link = FakeLink(device: device(model: DeviceCatalog.model(for: .buds3Pro)))
