@@ -23,6 +23,7 @@ final class HUD {
     func show(title: String, symbol: String, subtitle: String, battery: Int?, tinted: Bool = true) {
         generation += 1
         let generation = self.generation
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         let panel = self.panel ?? makePanel()
         self.panel = panel
 
@@ -46,14 +47,15 @@ final class HUD {
             panel.orderFrontRegardless()
         }
         NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.15
+            context.duration = reduceMotion ? 0 : 0.15
             panel.animator().alphaValue = 1
         }
+        announce("\(title), \(subtitle)")
 
         let work = DispatchWorkItem { [weak self, weak panel] in
             guard let self, let panel, self.generation == generation else { return }
             NSAnimationContext.runAnimationGroup({ context in
-                context.duration = 0.3
+                context.duration = reduceMotion ? 0 : 0.3
                 panel.animator().alphaValue = 0
             }, completionHandler: { [weak self] in
                 guard let self, self.generation == generation else { return }
@@ -62,6 +64,14 @@ final class HUD {
         }
         hideWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: work)
+    }
+
+    /// The HUD never takes focus, so VoiceOver would otherwise miss it.
+    private func announce(_ text: String) {
+        guard NSWorkspace.shared.isVoiceOverEnabled else { return }
+        NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
+                             userInfo: [.announcement: text,
+                                        .priority: NSAccessibilityPriorityLevel.high.rawValue])
     }
 
     private func makePanel() -> NSPanel {
@@ -91,6 +101,7 @@ private struct HUDView: View {
                     .font(.system(size: 24, weight: .medium))
                     .frame(width: 44, height: 44)
                     .tintedCircleGlass(tinted ? .accentColor : nil)
+                    .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).font(.headline)
                     HStack(spacing: 6) {
@@ -110,5 +121,6 @@ private struct HUDView: View {
         }
         .capsuleGlass()
         .padding(20)
+        .accessibilityElement(children: .combine)
     }
 }

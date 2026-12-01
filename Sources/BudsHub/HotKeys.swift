@@ -173,6 +173,8 @@ private final class ShortcutRecorderRegistry {
 struct ShortcutRecorder: View {
     @Binding var shortcut: Shortcut?
     var onRecordingChange: (Bool) -> Void = { _ in }
+    /// What the shortcut does, spoken by VoiceOver ("Next mode").
+    var accessibilityName = "Shortcut"
 
     @State private var id = UUID()
     @State private var recording = false
@@ -189,12 +191,17 @@ struct ShortcutRecorder: View {
                     .frame(minWidth: 120)
             }
             .buttonStyle(.glass)
+            .accessibilityLabel("\(accessibilityName) shortcut")
+            .accessibilityValue(recording ? "Recording, press a key combination"
+                                          : (shortcut?.display ?? "Not set"))
+            .accessibilityHint(recording ? "Press Escape to cancel" : "Activate to record a new shortcut")
 
             if shortcut != nil && !recording {
                 Button { shortcut = nil } label: { Image(systemName: "xmark") }
                     .buttonStyle(.glass)
                     .buttonBorderShape(.circle)
                     .help("Clear shortcut")
+                    .accessibilityLabel("Clear \(accessibilityName) shortcut")
             }
         }
         .onDisappear { stop() }
