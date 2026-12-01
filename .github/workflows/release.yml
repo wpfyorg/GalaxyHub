@@ -17,6 +17,10 @@ jobs:
     name: Build DMG and publish
     runs-on: macos-26
     timeout-minutes: 45
+    # One publication per tag at a time; an active one is never cancelled.
+    concurrency:
+      group: release-${{ github.event.inputs.tag || github.ref_name }}
+      cancel-in-progress: false
     env:
       TAG: ${{ github.event.inputs.tag || github.ref_name }}
     steps:
@@ -57,11 +61,10 @@ jobs:
           3. Allow Bluetooth access when asked. Pair your Galaxy Buds in System Settings first.
 
           Universal binary (Apple silicon and Intel), macOS 14 or later.
-          SHA-256: \`$(cut -d' ' -f1 "build/BudsHub-$VERSION.dmg.sha256")\`
+          Verify the download with the attached \`BudsHub-$VERSION.dmg.sha256\` file.
           NOTES
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "build/BudsHub-$VERSION.dmg" "build/BudsHub-$VERSION.dmg.sha256" --clobber
-            gh release edit "$TAG" --notes-file notes.md
           else
             gh release create "$TAG" "build/BudsHub-$VERSION.dmg" "build/BudsHub-$VERSION.dmg.sha256" \
               --title "Buds Hub $VERSION" --notes-file notes.md --verify-tag
