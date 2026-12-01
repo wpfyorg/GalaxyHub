@@ -15,7 +15,7 @@ struct SettingsView: View {
                 .tabItem { Label("Controls", systemImage: "slider.horizontal.3") }
                 .tag("controls")
             DevicesSettings(model: model)
-                .tabItem { Label("Devices", systemImage: "earbuds") }
+                .tabItem { Label("Devices", systemImage: Symbols.earbuds) }
                 .tag("devices")
             ShortcutSettings(model: model)
                 .tabItem { Label("Shortcuts", systemImage: "keyboard") }
@@ -58,7 +58,8 @@ private struct GeneralSettings: View {
                 HStack(spacing: 14) {
                     ZStack {
                         Circle().fill(Color.accentColor.opacity(0.12))
-                        Image(systemName: "earbuds").font(.system(size: 24, weight: .medium)).foregroundStyle(Color.accentColor)
+                        Image(systemName: Symbols.earbuds).font(.system(size: 24, weight: .medium)).foregroundStyle(Color.accentColor)
+                            .accessibilityHidden(true)
                     }
                     .frame(width: 52, height: 52)
                     VStack(alignment: .leading, spacing: 2) {
@@ -154,13 +155,15 @@ private struct ControlsSettings: View {
                         }
                         DeviceSettingsCard(buds: buds)
                     }
-                    .padding(16)
+                    .padding(20)
                 }
+                .background(Color(nsColor: .windowBackgroundColor))
             } else {
                 VStack(spacing: 10) {
-                    Image(systemName: "earbuds")
+                    Image(systemName: Symbols.earbuds)
                         .font(.system(size: 34, weight: .light))
                         .foregroundStyle(.tertiary)
+                        .accessibilityHidden(true)
                     Text("Connect the earbuds to edit sound, gesture and fit controls.")
                         .font(.callout)
                         .foregroundStyle(.secondary)
@@ -246,6 +249,7 @@ private struct DevicesSettings: View {
                         Circle()
                             .fill(device.connected ? Color.green : Color.secondary.opacity(0.4))
                             .frame(width: 7, height: 7)
+                            .accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 1) {
                             Text(device.name).font(.body.weight(.medium))
                             Text(device.address.uppercased())
@@ -312,13 +316,14 @@ private struct ShortcutSettings: View {
             Section {
                 ForEach(ShortcutAction.allCases) { action in
                     LabeledContent {
-                        ShortcutRecorder(shortcut: binding(for: action)) { recording in
+                        ShortcutRecorder(shortcut: binding(for: action),
+                                         onRecordingChange: { recording in
                             if recording {
                                 HotKeyCenter.shared.unregisterAll()
                             } else {
                                 model.reloadHotkeys()
                             }
-                        }
+                        }, accessibilityName: action.title)
                     } label: {
                         Label {
                             VStack(alignment: .leading, spacing: 1) {
@@ -528,11 +533,12 @@ private struct AboutSettings: View {
                 RoundedRectangle(cornerRadius: 18).fill(
                     LinearGradient(colors: [.orange.opacity(0.9), .pink.opacity(0.8)],
                                    startPoint: .topLeading, endPoint: .bottomTrailing))
-                Image(systemName: "earbuds")
+                Image(systemName: Symbols.earbuds)
                     .font(.system(size: 38, weight: .semibold))
                     .foregroundStyle(.white)
             }
             .frame(width: 86, height: 86)
+            .accessibilityHidden(true)
 
             VStack(spacing: 3) {
                 Text("Buds Hub").font(.title2.weight(.bold))

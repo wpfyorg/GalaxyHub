@@ -6,12 +6,15 @@ struct LiquidSegmented<Item: Hashable & Identifiable, Content: View>: View {
     let items: [Item]
     let selection: Item?
     var height: CGFloat = 30
+    /// VoiceOver name for the whole control, e.g. "Noise control".
+    var accessibilityGroupLabel: String? = nil
     let onSelect: (Item) -> Void
     @ViewBuilder let label: (Item, Bool) -> Content
     var widthFor: (Item, Bool) -> CGFloat? = { _, _ in nil }
     var fitToLabels = false
 
     @Namespace private var space
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovered: Item?
 
     var body: some View {
@@ -26,18 +29,29 @@ struct LiquidSegmented<Item: Hashable & Identifiable, Content: View>: View {
         .padding(3)
         .background(.ultraThinMaterial, in: Capsule())
         .overlay(Capsule().strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5))
-        .animation(.spring(response: 0.42, dampingFraction: 0.72), value: selection)
-        .animation(.easeOut(duration: 0.15), value: hovered)
+        .animation(reduceMotion ? nil : .spring(response: 0.42, dampingFraction: 0.72), value: selection)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: hovered)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(accessibilityGroupLabel ?? "")
+    }
+
+    /// The lift-and-settle flourish is skipped under Reduce Motion.
+    @ViewBuilder
+    private func bubble<V: View>(_ content: V, selected: Bool) -> some View {
+        if reduceMotion {
+            content
+        } else {
+            content.phaseAnimator(BubblePhase.allCases, trigger: selection) { content, phase in
+                content.scaleEffect(selected && phase == .lifted ? 1.10 : 1)
+            } animation: { $0.animation }
+        }
     }
 
     private var segments: some View {
         ForEach(items) { item in
             let selected = item == selection
             Button { onSelect(item) } label: {
-                label(item, selected)
-                    .phaseAnimator(BubblePhase.allCases, trigger: selection) { content, phase in
-                        content.scaleEffect(selected && phase == .lifted ? 1.10 : 1)
-                    } animation: { $0.animation }
+                bubble(label(item, selected), selected: selected)
                     .frame(maxWidth: widthFor(item, selected) ?? .infinity, minHeight: height)
                     .padding(.horizontal, fitToLabels ? 7 : 4)
                     .background {
@@ -50,8 +64,8 @@ struct LiquidSegmented<Item: Hashable & Identifiable, Content: View>: View {
                     }
                     .contentShape(Capsule())
             }
-            .buttonStyle(.plain)
-            .accessibilityAddTraits(selected ? .isSelected : [])
+            .buttonStyle(.quiet(.capsule, hoverFill: false))
+            .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
             .onHover { inside in
                 if inside { hovered = item } else if hovered == item { hovered = nil }
             }
@@ -67,15 +81,29 @@ struct LiquidSegmented<Item: Hashable & Identifiable, Content: View>: View {
                                    startPoint: .top, endPoint: .bottom),
                     lineWidth: 0.75)
             )
-            .phaseAnimator(BubblePhase.allCases, trigger: selection) { pill, phase in
+            .modifier(PillLift(enabled: !reduceMotion, trigger: selection))
+            .matchedGeometryEffect(id: item, in: space, isSource: false)
+            .allowsHitTesting(false)
+    }
+}
+
+private struct PillLift<T: Equatable>: ViewModifier {
+    let enabled: Bool
+    let trigger: T
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if enabled {
+            content.phaseAnimator(BubblePhase.allCases, trigger: trigger) { pill, phase in
                 pill
                     .scaleEffect(phase == .lifted ? CGSize(width: 1.06, height: 1.28) : CGSize(width: 1, height: 1))
                     .brightness(phase == .lifted ? 0.1 : 0)
                     .shadow(color: .black.opacity(phase == .lifted ? 0.32 : 0.15),
                             radius: phase == .lifted ? 7 : 2, y: phase == .lifted ? 3 : 1)
             } animation: { $0.animation }
-            .matchedGeometryEffect(id: item, in: space, isSource: false)
-            .allowsHitTesting(false)
+        } else {
+            content.shadow(color: .black.opacity(0.15), radius: 2, y: 1)
+        }
     }
 }
 

@@ -14,14 +14,21 @@ struct BatteryRing: View {
                 .trim(from: 0, to: CGFloat(min(100, max(0, level ?? 0))) / 100)
                 .stroke(color, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
                 .rotationEffect(.degrees(-90))
-            Image(systemName: "earbuds")
+            Image(systemName: Symbols.earbuds)
+                .accessibilityHidden(true)
                 .font(.system(size: size * 0.42, weight: .medium))
                 .foregroundStyle(level == nil ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.primary))
         }
         .frame(width: size, height: size)
         .animation(.snappy, value: level)
-        .accessibilityElement()
-        .accessibilityLabel(level.map { "Earbuds battery \($0) percent" } ?? "Earbuds battery unavailable")
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Earbuds battery")
+        .accessibilityValue(accessibilityValueText)
+    }
+
+    private var accessibilityValueText: String {
+        guard let level else { return "Unavailable" }
+        return charging ? "\(level) percent, charging" : "\(level) percent"
     }
 
     private var color: Color {
@@ -57,7 +64,7 @@ enum MenuBarIcon {
             }
 
             let config = NSImage.SymbolConfiguration(pointSize: 7.5, weight: .semibold)
-            if let glyph = NSImage(systemSymbolName: "earbuds", accessibilityDescription: nil)?
+            if let glyph = NSImage(systemSymbolName: Symbols.earbuds, accessibilityDescription: nil)?
                 .withSymbolConfiguration(config) {
                 let g = glyph.size
                 glyph.draw(in: NSRect(x: center.x - g.width / 2, y: center.y - g.height / 2,
