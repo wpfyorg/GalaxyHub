@@ -7,7 +7,13 @@ public enum DeviceFeature: String, Codable, CaseIterable, Sendable {
     case touchLock, advancedTouch, callGestures, swipeGesture, doubleTapVolume, noiseControlCycle
     case findMyBuds, findWhileWearing
     case caseBattery, chargingState
-    case multipoint, spatialAudio, headTracking, fitTest, rename, cradleSerial, usageReport, hotCommand, lighting
+    case multipoint, spatialAudio, headTracking, fitTest, cradleSerial, usageReport
+    /// Hardware-unverified: parsed/displayed read-only; no write command is sent.
+    case rename
+    /// Hardware-unverified: parsed/displayed read-only; no write command is sent.
+    case hotCommand
+    /// Hardware-unverified: parsed/displayed read-only; no write command is sent.
+    case lighting
     case firmwareUpdates, batteryType, buildInfo, pairingMode, seamlessConnection
 
     public var title: String {
@@ -93,6 +99,11 @@ public struct DeviceModel: Identifiable, Equatable, Sendable {
     public let features: Set<DeviceFeature>
     public let ambientVolumeMax: Int
     public let touchMap: [TouchAction: UInt8]
+
+    /// Per-ear custom ambient steps: 0...4 on Buds Pro (legacy layout), 0...2 elsewhere.
+    public var ambientCustomSideMax: Int { id == .budsPro ? 4 : 2 }
+    /// Custom ambient tone steps (0 = softest, 2 = neutral, 4 = clearest).
+    public static let ambientToneMax = 4
 
     public var customEQBands: Int { features.contains(.customEqualizer) ? 9 : 0 }
     public var eqPresetCount: Int { 5 }

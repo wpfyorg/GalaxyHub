@@ -11,14 +11,51 @@ if [[ "$DEVELOPER_DIR_PATH" == *"CommandLineTools"* ]] && [[ -d /Library/Develop
     export SDKROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk
 fi
 
-echo "Building BudsHub…"
-swift build -c release --product BudsHub
+# swiftc forwards the SDK to clang as --sysroot. clang then cannot infer the
+# SDK version and ld records the deployment target instead (LC_BUILD_VERSION
+# "sdk 14.0"), which puts macOS 26+ into legacy appearance mode. Pass the real
+# SDK version explicitly; the minimum stays the package's macOS 14 target.
+if [[ -n "${SDKROOT:-}" ]]; then
+    SDK_VERSION="$(plutil -extract Version raw "$SDKROOT/SDKSettings.plist" 2>/dev/null || true)"
+fi
+SDK_VERSION="${SDK_VERSION:-$(xcrun --sdk macosx --show-sdk-version)}"
+
+# VERSION comes from the release tag in CI (v1.2.3 -> 1.2.3); BUILD_NUMBER
+# from the run number. Local builds fall back to the latest tag or 0.1.0.
+VERSION="${VERSION:-$(git describe --tags --abbrev=0 2>/dev/null | sed 's/^v//' || true)}"
+VERSION="${VERSION:-0.1.0}"
+BUILD_NUMBER="${BUILD_NUMBER:-1}"
+
+# UNIVERSAL=1 builds arm64 and x86_64 separately and joins them with lipo.
+# Single-arch builds avoid xcbuild, so this also works with Command Line Tools.
+if [[ "${UNIVERSAL:-0}" == "1" ]]; then
+    ARCHS=(arm64 x86_64)
+else
+    ARCHS=("$(uname -m)")
+fi
+
+BINARIES=()
+for ARCH in "${ARCHS[@]}"; do
+    echo "Building BudsHub $VERSION ($ARCH, SDK $SDK_VERSION)…"
+    FLAGS=(-c release --product BudsHub --arch "$ARCH"
+           -Xlinker -platform_version -Xlinker macos -Xlinker 14.0 -Xlinker "$SDK_VERSION")
+    swift build "${FLAGS[@]}"
+    # The bin path differs between SwiftPM build backends; ask for it and copy
+    # the binary out before the next architecture overwrites it.
+    mkdir -p "build/bin/$ARCH"
+    cp "$(swift build "${FLAGS[@]}" --show-bin-path)/BudsHub" "build/bin/$ARCH/BudsHub"
+    BINARIES+=("build/bin/$ARCH/BudsHub")
+done
 
 APP=build/BudsHub.app
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
-cp ".build/release/BudsHub" "$APP/Contents/MacOS/BudsHub"
+if (( ${#BINARIES[@]} > 1 )); then
+    lipo -create "${BINARIES[@]}" -output "$APP/Contents/MacOS/BudsHub"
+else
+    cp "${BINARIES[1]}" "$APP/Contents/MacOS/BudsHub"
+fi
 
 # App icon, drawn once by tools/MakeIcon.swift.
 if [[ ! -f build/AppIcon.icns ]]; then
@@ -29,7 +66,7 @@ if [[ ! -f build/AppIcon.icns ]]; then
 fi
 cp build/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 
-cat > "$APP/Contents/Info.plist" <<'PLIST'
+cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -40,8 +77,8 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
     <key>CFBundleExecutable</key><string>BudsHub</string>
     <key>CFBundleIconFile</key><string>AppIcon</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>0.1.0</string>
-    <key>CFBundleVersion</key><string>1</string>
+    <key>CFBundleShortVersionString</key><string>$VERSION</string>
+    <key>CFBundleVersion</key><string>$BUILD_NUMBER</string>
     <key>LSMinimumSystemVersion</key><string>14.0</string>
     <key>LSUIElement</key><true/>
     <key>NSHighResolutionCapable</key><true/>
@@ -56,4 +93,4 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 PLIST
 
 codesign --force --sign - "$APP"
-echo "Built $APP"
+echo "Built $APP ($VERSION, ${ARCHS[*]})"

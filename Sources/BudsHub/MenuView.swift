@@ -5,12 +5,12 @@ import BudsKit
 struct MenuView: View {
     @ObservedObject var model: AppModel
     @ObservedObject private var buds: BudsController
-    @Environment(\.openWindow) private var openWindow
     @AppStorage("moreExpanded") private var moreExpanded = false
     @State private var devices: [(address: String, name: String, model: DeviceModel?, connected: Bool)] = []
     @State private var selectedAddress = ""
     @State private var refreshGeneration = 0
-    @State private var refreshHovered = false
+    @State private var contentHeight: CGFloat = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(model: AppModel) {
         self.model = model
@@ -39,16 +39,46 @@ struct MenuView: View {
 
     var body: some View {
         GlassBox(spacing: 0) {
-            content
-                .frame(width: MenuBarPanelSizer.contentWidth)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
-                    MenuBarPanelSizer.syncHeight(height)
-                }
+            scrollingIfNeeded
         }
-        .animation(.spring(response: 0.42, dampingFraction: 0.74), value: buds.noiseMode)
-        .animation(.snappy(duration: 0.22), value: buds.link)
-        .animation(.spring(response: 0.38, dampingFraction: 0.82), value: moreExpanded)
-        .task { refreshDevices() }
+        .animation(reduceMotion ? nil : .spring(response: 0.42, dampingFraction: 0.74), value: buds.noiseMode)
+        .animation(reduceMotion ? nil : .snappy(duration: 0.22), value: buds.link)
+        .animation(reduceMotion ? nil : .spring(response: 0.38, dampingFraction: 0.82), value: moreExpanded)
+        .task {
+            if needsDeviceList { refreshDevices() }
+        }
+        .onChange(of: buds.link) { _, _ in
+            if needsDeviceList { refreshDevices() }
+        }
+    }
+
+    /// Content is measured at its natural height and reported to the panel.
+    /// Pinned to the top so a panel that is briefly taller never centres it,
+    /// and scrolled when it would not fit on screen.
+    @ViewBuilder
+    private var scrollingIfNeeded: some View {
+        let measured = content
+            .frame(width: MenuBarPanelSizer.contentWidth)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                contentHeight = height
+                MenuBarPanelSizer.syncHeight(height)
+            }
+        if contentHeight > MenuBarPanelSizer.maxHeight + 0.5 {
+            ScrollView(.vertical, showsIndicators: false) { measured }
+                .scrollBounceBehavior(.basedOnSize)
+        } else {
+            measured.frame(maxHeight: .infinity, alignment: .top)
+        }
+    }
+
+    /// The device picker only exists while no link is being opened, so a
+    /// connected or connecting popover never touches Bluetooth (or prompts
+    /// for access) just to draw.
+    private var needsDeviceList: Bool {
+        switch buds.link {
+        case .idle, .failed: return true
+        case .connecting, .connected: return false
+        }
     }
 
     // MARK: Header
@@ -73,7 +103,7 @@ struct MenuView: View {
             Spacer(minLength: 0)
             HStack(spacing: 6) {
                 if buds.link == .connected {
-                    Button { withAnimation { moreExpanded.toggle() } } label: {
+                    Button { withAnimation(reduceMotion ? nil : .spring(response: 0.38, dampingFraction: 0.82)) { moreExpanded.toggle() } } label: {
                         Image(systemName: "chevron.down")
                             .font(.system(size: 9, weight: .bold))
                             .rotationEffect(.degrees(moreExpanded ? 180 : 0))
@@ -82,7 +112,7 @@ struct MenuView: View {
                             .circleGlass(interactive: true)
                             .contentShape(Circle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.quiet(.circle, hoverFill: false))
                     .help(moreExpanded ? "Fewer controls" : "Equalizer, gestures, find and device info")
                     .accessibilityLabel(moreExpanded ? "Show fewer controls" : "Show more controls")
                 }
@@ -131,45 +161,21 @@ struct MenuView: View {
         }
         .menuStyle(.button)
         .menuIndicator(.hidden)
-        .buttonStyle(.plain)
+        .buttonStyle(.quiet(.circle, hoverFill: false))
         .fixedSize()
+        .help("Settings, reconnect and more")
+        .accessibilityLabel("Menu")
     }
 
     // MARK: Noise control
 
     private var noiseControls: some View {
         VStack(spacing: 8) {
-            LiquidSegmented(items: buds.availableNoiseModes, selection: buds.noiseMode,
-                            height: 28,
-                            onSelect: { buds.setNoiseMode($0) }) { mode, selected in
-                HStack(spacing: 5) {
-                    Image(systemName: mode.symbol)
-                        .font(.system(size: 13, weight: .semibold))
-                        .symbolEffect(.bounce, value: selected)
-                    if selected {
-                        Text(mode.shortTitle)
-                            .font(.system(size: 13, weight: .semibold))
-                            .lineLimit(1)
-                            .fixedSize()
-                            .transition(.scale(scale: 0.6).combined(with: .opacity))
-                    }
-                }
-                .foregroundStyle(selected ? Color.primary : Color.secondary)
-                .help(mode.title)
-                .accessibilityLabel(mode.title)
-            } widthFor: { _, selected in selected ? nil : 42 }
+            noiseModeControl
 
             if buds.noiseMode == .anc, buds.has(.ancLevel) {
-                LiquidSegmented(items: LevelChoice.allCases,
-                                selection: buds.ancLevelHigh ? .high : .low,
-                                height: 20,
-                                onSelect: { buds.setANCLevelHigh($0 == .high) }, label: { choice, selected in
-                    Text(choice == .high ? "High" : "Low")
-                        .font(.system(size: 12, weight: selected ? .semibold : .medium))
-                        .foregroundStyle(selected ? Color.primary : Color.secondary)
-                }, fitToLabels: true)
-                .frame(height: 26)
-                .transition(.blurReplace)
+                ancLevelControl
+                    .transition(.blurReplace)
             }
 
             if buds.noiseMode == .ambient, buds.has(.ambientVolume), buds.model?.ambientVolumeMax ?? 0 > 0 {
@@ -178,19 +184,71 @@ struct MenuView: View {
         }
     }
 
+    /// The icon-first segmented control is the product design: unselected
+    /// modes stay icon-only, the selected mode expands to icon plus label, and
+    /// the pill glides between them. A native `Picker` was prototyped and
+    /// dropped because it lost that hierarchy and added an accent-filled
+    /// segment that does not match the popover.
+    private var noiseModeControl: some View {
+        LiquidSegmented(items: buds.availableNoiseModes, selection: buds.noiseMode,
+                        height: 28,
+                        accessibilityGroupLabel: "Noise control",
+                        onSelect: { mode in
+                            guard mode != buds.noiseMode else { return }
+                            buds.setNoiseMode(mode)
+                        }) { mode, selected in
+            HStack(spacing: 5) {
+                Image(systemName: mode.symbol)
+                    .font(.system(size: 13, weight: .semibold))
+                    .symbolEffect(.bounce, value: selected)
+                if selected {
+                    Text(mode.shortTitle)
+                        .font(.system(size: 13, weight: .semibold))
+                        .lineLimit(1)
+                        .fixedSize()
+                        .transition(.scale(scale: 0.6).combined(with: .opacity))
+                }
+            }
+            .foregroundStyle(selected ? Color.primary : Color.secondary)
+            .help(mode.title)
+            .accessibilityLabel(mode.title)
+        } widthFor: { _, selected in selected ? nil : 42 }
+    }
+
+    private var ancLevelControl: some View {
+        LiquidSegmented(items: LevelChoice.allCases,
+                        selection: buds.ancLevelHigh ? .high : .low,
+                        height: 20,
+                        accessibilityGroupLabel: "Noise cancellation level",
+                        onSelect: { choice in
+                            let high = choice == .high
+                            guard high != buds.ancLevelHigh else { return }
+                            buds.setANCLevelHigh(high)
+                        }, label: { choice, selected in
+            Text(choice == .high ? "High" : "Low")
+                .font(.system(size: 12, weight: selected ? .semibold : .medium))
+                .foregroundStyle(selected ? Color.primary : Color.secondary)
+        }, fitToLabels: true)
+        .frame(height: 26)
+    }
+
     private var ambientSlider: some View {
         HStack(spacing: 8) {
             Image(systemName: "speaker.wave.1").font(.system(size: 12)).foregroundStyle(.secondary)
+                .accessibilityHidden(true)
             Slider(value: Binding(get: { Double(buds.ambientVolume) },
                                   set: { buds.setAmbientVolume(Int($0.rounded())) }),
                    in: 0...Double(max(1, buds.model?.ambientVolumeMax ?? 2)), step: 1)
                 .controlSize(.mini)
                 .tint(.accentColor)
+                .accessibilityLabel("Ambient sound level")
             Image(systemName: "speaker.wave.3").font(.system(size: 12)).foregroundStyle(.secondary)
+                .accessibilityHidden(true)
             Text("\(buds.ambientVolume)")
                 .font(.subheadline.monospacedDigit())
                 .foregroundStyle(.secondary)
                 .frame(width: 16, alignment: .trailing)
+                .accessibilityHidden(true)
         }
         .padding(.horizontal, 4)
     }
@@ -200,19 +258,25 @@ struct MenuView: View {
     private var batteries: some View {
         HStack(spacing: 0) {
             BatteryCell(side: "L", battery: buds.leftBattery, placement: buds.placementLeft,
-                        symbol: "earbuds")
+                        symbol: leftEarbudSymbol)
             Spacer(minLength: 0)
             BatteryCell(side: "R", battery: buds.rightBattery, placement: buds.placementRight,
-                        symbol: "earbuds")
+                        symbol: rightEarbudSymbol)
             if buds.has(.caseBattery) {
                 Spacer(minLength: 0)
                 BatteryCell(side: "Case", battery: buds.caseBattery, placement: nil,
-                            symbol: "airpods.chargingcase")
+                            symbol: Symbols.chargingCase)
             }
         }
         .frame(height: 24)
         .padding(.horizontal, 6)
     }
+
+    /// `earbud.left` and `earbud.right` arrived with SF Symbols 2025
+    /// (macOS 26). `Symbols` falls back to the shared earbuds glyph when the
+    /// running system lacks them.
+    private var leftEarbudSymbol: String { Symbols.earbudLeft }
+    private var rightEarbudSymbol: String { Symbols.earbudRight }
 
     // MARK: Disconnected
 
@@ -226,7 +290,7 @@ struct MenuView: View {
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 10)
-                .roundedRectGlass(cornerRadius: 14)
+                .insetSurface(cornerRadius: 14)
             } else {
                 VStack(alignment: .leading, spacing: 8) {
                     if let error = buds.lastError, buds.link != .idle {
@@ -237,9 +301,10 @@ struct MenuView: View {
                     }
                     if devices.isEmpty {
                         VStack(spacing: 10) {
-                            Image(systemName: "earbuds")
+                            Image(systemName: Symbols.earbuds)
                                 .font(.system(size: 26, weight: .light))
                                 .foregroundStyle(.tertiary)
+                                .accessibilityHidden(true)
                             Text("Pair your Galaxy Buds in System Settings › Bluetooth, then come back here.")
                                 .font(.footnote)
                                 .foregroundStyle(.secondary)
@@ -297,17 +362,17 @@ struct MenuView: View {
                 }
                 .padding(10)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .roundedRectGlass(cornerRadius: 14)
+                .insetSurface(cornerRadius: 14)
             }
 
             HStack(spacing: 12) {
                 Button("Try demo") { buds.connectDemo() }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.quiet)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                 if buds.address != nil {
                     Button("Retry") { buds.reconnect() }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.quiet)
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }
@@ -325,14 +390,8 @@ struct MenuView: View {
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 4)
-                .background {
-                    Capsule().fill(Color.primary.opacity(refreshHovered ? 0.06 : 0))
-                }
-                .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
-        .onHover { refreshHovered = $0 }
-        .animation(.easeOut(duration: 0.12), value: refreshHovered)
+        .buttonStyle(.quiet)
     }
 
     private func refreshDevices() {
@@ -360,14 +419,7 @@ struct MenuView: View {
     }
 
     private func openSettings() {
-        openWindow(id: "settings")
-        NSApp.activate(ignoringOtherApps: true)
-        DispatchQueue.main.async {
-            for window in NSApp.windows where window.title.contains("Settings") {
-                window.makeKeyAndOrderFront(nil)
-                window.orderFrontRegardless()
-            }
-        }
+        SettingsWindow.open()
     }
 }
 
@@ -385,6 +437,7 @@ private struct BatteryCell: View {
     var body: some View {
         HStack(spacing: 4) {
             Image(systemName: symbol).font(.system(size: 12)).foregroundStyle(.secondary)
+                .accessibilityHidden(true)
             Text(side).font(.system(size: 10, weight: .medium)).foregroundStyle(.tertiary)
             if battery?.charging == true {
                 Image(systemName: "bolt.fill").font(.system(size: 9)).foregroundStyle(.green)
@@ -394,8 +447,22 @@ private struct BatteryCell: View {
                 .foregroundStyle(color)
         }
         .help(placement?.title ?? side)
-        .accessibilityElement()
-        .accessibilityLabel("\(side) \(battery.map { "\($0.level) percent" } ?? "unavailable")")
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(sideName)
+        .accessibilityValue(accessibilityLevel)
+    }
+
+    private var sideName: String {
+        switch side {
+        case "L": return "Left earbud battery"
+        case "R": return "Right earbud battery"
+        default: return "Case battery"
+        }
+    }
+
+    private var accessibilityLevel: String {
+        guard battery != nil, displayLevel != "—", let battery else { return "Unavailable" }
+        return battery.charging ? "\(battery.level) percent, charging" : "\(battery.level) percent"
     }
 
     private var displayLevel: String {

@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import BudsKit
 
@@ -83,15 +84,89 @@ extension View {
         }
     }
 
-    @ViewBuilder
-    func roundedRectGlass(cornerRadius: CGFloat) -> some View {
-        if #available(macOS 26.0, *) {
-            self.glassEffect(.regular, in: .rect(cornerRadius: cornerRadius))
-        } else {
-            self
-                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: cornerRadius))
-                .overlay(RoundedRectangle(cornerRadius: cornerRadius).strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5))
+    /// A quiet, translucent surface for grouped content inside the popover.
+    /// It uses a system material instead of a second `glassEffect` layer so
+    /// the popover's glass stays visible and the content remains legible.
+    func insetSurface(cornerRadius: CGFloat = 12) -> some View {
+        self
+            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: cornerRadius))
+            .overlay(RoundedRectangle(cornerRadius: cornerRadius).strokeBorder(Color.primary.opacity(0.06), lineWidth: 0.5))
+    }
+}
+
+// MARK: - Symbols
+
+/// SF Symbol names that may be missing on older systems resolve to the first
+/// one the running OS can actually draw.
+enum Symbols {
+    static func pick(_ names: String...) -> String {
+        for name in names where NSImage(systemSymbolName: name, accessibilityDescription: nil) != nil {
+            return name
         }
+        return names.last ?? "questionmark"
+    }
+
+    static let earbuds = pick("earbuds", "headphones")
+    static let earbudLeft = pick("earbud.left", "earbuds", "headphones")
+    static let earbudRight = pick("earbud.right", "earbuds", "headphones")
+    static let chargingCase = pick("airpods.chargingcase", "earbuds.case", "battery.100")
+}
+
+// MARK: - Interactive feedback
+
+/// Button style for custom (non-glass) controls: hover and pressed feedback,
+/// a visible keyboard focus ring, and dimming when disabled.
+struct QuietButtonStyle: ButtonStyle {
+    enum Shape { case capsule, circle, rounded(CGFloat) }
+    var shape: Shape = .capsule
+    /// Off for controls that already draw their own hover state (glass).
+    var hoverFill = true
+
+    func makeBody(configuration: Configuration) -> some View {
+        QuietButtonBody(configuration: configuration, shape: shape, hoverFill: hoverFill)
+    }
+
+    private struct QuietButtonBody: View {
+        let configuration: Configuration
+        let shape: Shape
+        let hoverFill: Bool
+        @State private var hovered = false
+        @Environment(\.isEnabled) private var isEnabled
+        @Environment(\.isFocused) private var isFocused
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+        private var anyShape: AnyShape {
+            switch shape {
+            case .capsule: return AnyShape(Capsule())
+            case .circle: return AnyShape(Circle())
+            case .rounded(let radius): return AnyShape(RoundedRectangle(cornerRadius: radius))
+            }
+        }
+
+        var body: some View {
+            configuration.label
+                .background {
+                    if hoverFill {
+                        anyShape.fill(Color.primary.opacity(configuration.isPressed ? 0.10 : (hovered ? 0.06 : 0)))
+                    }
+                }
+                .overlay {
+                    if isFocused {
+                        anyShape.stroke(Color.accentColor.opacity(0.8), lineWidth: 2)
+                    }
+                }
+                .contentShape(anyShape)
+                .opacity(isEnabled ? 1 : 0.45)
+                .onHover { hovered = isEnabled && $0 }
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovered)
+        }
+    }
+}
+
+extension ButtonStyle where Self == QuietButtonStyle {
+    static var quiet: QuietButtonStyle { QuietButtonStyle() }
+    static func quiet(_ shape: QuietButtonStyle.Shape, hoverFill: Bool = true) -> QuietButtonStyle {
+        QuietButtonStyle(shape: shape, hoverFill: hoverFill)
     }
 }
 
@@ -108,16 +183,18 @@ struct Card<Content: View>: View {
                 HStack(spacing: 6) {
                     if let symbol {
                         Image(systemName: symbol).font(.system(size: 11, weight: .semibold))
+                            .accessibilityHidden(true)
                     }
                     Text(title).font(.system(size: 13, weight: .semibold))
                 }
                 .foregroundStyle(.secondary)
+                .accessibilityAddTraits(.isHeader)
             }
             content()
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 14).fill(Color.primary.opacity(0.05)))
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
         .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Color.primary.opacity(0.07), lineWidth: 0.5))
     }
 }
@@ -127,6 +204,7 @@ struct ToggleRow: View {
     var subtitle: String? = nil
     let symbol: String
     @Binding var isOn: Bool
+    @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
         HStack(spacing: 10) {
@@ -134,6 +212,7 @@ struct ToggleRow: View {
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(.secondary)
                 .frame(width: 20)
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.body)
                 if let subtitle {
@@ -141,6 +220,7 @@ struct ToggleRow: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
+            .opacity(isEnabled ? 1 : 0.55)
             Spacer(minLength: 6)
             Toggle("", isOn: $isOn)
                 .toggleStyle(.switch)
@@ -157,10 +237,14 @@ struct MenuRow: View {
     let value: String
     let options: [String]
     let onSelect: (Int) -> Void
+    @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
         HStack(spacing: 10) {
             Text(title).font(.body)
+                .lineLimit(2)
+                .layoutPriority(1)
+                .opacity(isEnabled ? 1 : 0.55)
             Spacer(minLength: 6)
             Menu {
                 ForEach(options.indices, id: \.self) { index in
@@ -169,7 +253,10 @@ struct MenuRow: View {
             } label: {
                 HStack(spacing: 5) {
                     Text(value).font(.body.weight(.medium)).lineLimit(1)
+                        .truncationMode(.tail)
+                        .frame(maxWidth: 130, alignment: .trailing)
                     Image(systemName: "chevron.up.chevron.down").font(.system(size: 8, weight: .bold))
+                        .accessibilityHidden(true)
                 }
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 9)
@@ -179,8 +266,10 @@ struct MenuRow: View {
             }
             .menuStyle(.button)
             .menuIndicator(.hidden)
-            .buttonStyle(.plain)
+            .buttonStyle(.quiet(.capsule, hoverFill: false))
             .fixedSize()
+            .accessibilityLabel(title)
+            .accessibilityValue(value)
         }
         .frame(minHeight: 30)
     }

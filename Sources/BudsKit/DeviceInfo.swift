@@ -9,6 +9,7 @@ public struct DeviceInfo: Equatable, Sendable {
     public var serialLeft: String?
     public var serialRight: String?
     public var cradleSerial: String?
+    public var cradleVersion: String?
     public var modelName: String?
     public var deviceColor: Int?
     public init() {}
@@ -43,6 +44,22 @@ public enum PayloadParser {
         let left = ascii(Array(p[2..<16]))
         let right = p.count >= 30 ? ascii(Array(p[16..<30])) : nil
         return (left.isEmpty ? nil : left, right?.isEmpty == true ? nil : right)
+    }
+
+    /// Msg 0x29: 11 ASCII bytes per earbud, left then right.
+    public static func parseSerials(_ p: [UInt8]) -> (left: String?, right: String?) {
+        guard p.count >= 11 else { return (nil, nil) }
+        let left = ascii(Array(p[0..<11]))
+        let right = p.count >= 22 ? ascii(Array(p[11..<22])) : ""
+        return (left.isEmpty ? nil : left, right.isEmpty ? nil : right)
+    }
+
+    /// Msg 0xCD: 9 ASCII bytes of case software version, then 11 of case serial.
+    public static func parseCradle(_ p: [UInt8]) -> (version: String?, serial: String?) {
+        guard p.count >= 20 else { return (nil, nil) }
+        let version = ascii(Array(p[0..<9]))
+        let serial = ascii(Array(p[9..<20]))
+        return (version.isEmpty ? nil : version, serial.isEmpty ? nil : serial)
     }
 
     public static func parseBuildInfo(_ p: [UInt8]) -> String? {
@@ -205,10 +222,6 @@ public enum Commands {
         return SPPFrame(id: MsgID.customEqualizerSend, payload: [UInt8(clamped.count)] + clamped)
     }
 
-    public static func gameMode(_ enabled: Bool) -> SPPFrame {
-        SPPFrame(id: MsgID.gameMode, payload: [enabled ? 1 : 0])
-    }
-
     public static func findMyEarbuds(active: Bool) -> SPPFrame {
         SPPFrame(id: active ? MsgID.findMyEarbudsStart : MsgID.findMyEarbudsStop, payload: [])
     }
@@ -223,6 +236,11 @@ public enum Commands {
 
     public static func lockTouchpad(locked: Bool) -> SPPFrame {
         SPPFrame(id: MsgID.lockTouchpad, payload: [locked ? 1 : 0])
+    }
+
+    /// Pre-encoded payload from `NoiseCycleCodec.encode`.
+    public static func noiseControlCycle(payload: [UInt8]) -> SPPFrame {
+        SPPFrame(id: MsgID.setTouchpadOtherOption, payload: payload)
     }
 
     public static func noiseControlCycle(bitsLeft: UInt8, bitsRight: UInt8) -> SPPFrame {

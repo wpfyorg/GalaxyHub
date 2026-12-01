@@ -30,25 +30,34 @@ public struct SavedDeviceSettings: Codable, Equatable {
     public var ambientTone: Int?
     public var seamlessConnection: Bool?
     public var ancWithOneEarbud: Bool?
+    public var detectConversationsDuration: Int?
+    public var speakSeamlessly: Bool?
+    public var spatialAudio: Bool?
+    public var headTracking: Bool?
+    public var touchLeftAction: Int?
+    public var touchRightAction: Int?
+    public var cycleLeft: UInt8?
+    public var cycleRight: UInt8?
 
     public init() {}
 }
 
 public final class SettingsStore {
     public static let shared = SettingsStore()
-    private let defaults = UserDefaults.standard
+    private let defaults: UserDefaults
+
+    public init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+    }
 
     private enum Keys {
         static let lastAddress = "lastAddress"
         static let autoReconnect = "autoReconnect"
         static let rememberSettings = "rememberSettings"
-        static let launchAtLogin = "launchAtLogin"
         static let menuBarBattery = "menuBarBattery"
         static let autoClaimAudio = "autoClaimAudio"
         static let deviceStates = "deviceStates"
-        static let seenIntro = "seenIntro"
-        static let showPacketLog = "showPacketLog"
-        static let hotkeyEnabled = "hotkeyEnabled"
+        static let hotkeysEnabled = "hotkeysEnabled"
     }
 
     public var lastAddress: String? {
@@ -66,11 +75,6 @@ public final class SettingsStore {
         set { defaults.set(newValue, forKey: Keys.rememberSettings) }
     }
 
-    public var launchAtLogin: Bool {
-        get { defaults.object(forKey: Keys.launchAtLogin) as? Bool ?? false }
-        set { defaults.set(newValue, forKey: Keys.launchAtLogin) }
-    }
-
     public var menuBarBattery: Bool {
         get { defaults.object(forKey: Keys.menuBarBattery) as? Bool ?? true }
         set { defaults.set(newValue, forKey: Keys.menuBarBattery) }
@@ -81,19 +85,10 @@ public final class SettingsStore {
         set { defaults.set(newValue, forKey: Keys.autoClaimAudio) }
     }
 
-    public var hasSeenIntro: Bool {
-        get { defaults.bool(forKey: Keys.seenIntro) }
-        set { defaults.set(newValue, forKey: Keys.seenIntro) }
-    }
-
-    public var showPacketLog: Bool {
-        get { defaults.bool(forKey: Keys.showPacketLog) }
-        set { defaults.set(newValue, forKey: Keys.showPacketLog) }
-    }
-
-    public var hotkeyEnabled: Bool {
-        get { defaults.object(forKey: Keys.hotkeyEnabled) as? Bool ?? true }
-        set { defaults.set(newValue, forKey: Keys.hotkeyEnabled) }
+    /// Shared with the app's `@AppStorage("hotkeysEnabled")` toggle.
+    public var hotkeysEnabled: Bool {
+        get { defaults.object(forKey: Keys.hotkeysEnabled) as? Bool ?? true }
+        set { defaults.set(newValue, forKey: Keys.hotkeysEnabled) }
     }
 
     private var allStates: [String: SavedDeviceSettings] {
