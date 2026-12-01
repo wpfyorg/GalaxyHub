@@ -158,7 +158,7 @@ visual checks; the bundled `.app` is the rendered result.
 
 ## Tests
 
-135 tests run with:
+136 tests run with:
 
 ```sh
 swift test
