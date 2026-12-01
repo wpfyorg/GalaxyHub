@@ -186,7 +186,8 @@ public final class BudsController: ObservableObject {
         connect(address: last, demo: false)
     }
 
-    public func connect(address: String, demo: Bool = false, modelOverride: DeviceModel? = nil) {
+    public func connect(address: String, demo: Bool = false, modelOverride: DeviceModel? = nil,
+                        transport injectedTransport: BudsLink? = nil) {
         if link == .connecting { return }
         if !demo, bluetoothTransport.isBusy {
             lastError = "Bluetooth is still opening the previous connection. Wait a moment and try again."
@@ -216,7 +217,9 @@ public final class BudsController: ObservableObject {
         model = preferred
 
         let newTransport: BudsLink
-        if demo {
+        if let injectedTransport {
+            newTransport = injectedTransport
+        } else if demo {
             newTransport = DemoTransport()
         } else {
             newTransport = bluetoothTransport
