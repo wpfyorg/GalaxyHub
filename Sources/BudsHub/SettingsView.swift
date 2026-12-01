@@ -88,7 +88,7 @@ private struct GeneralSettings: View {
                 }
                 Toggle(isOn: $buds.rememberSettings) {
                     Text("Remember settings between connections")
-                    Text("Re-apply the noise mode, ANC level, ambient volume and equalizer you last picked.")
+                    Text("Restore noise control, equalizer, sound options and gestures whenever the earbuds connect.")
                 }
                 Toggle(isOn: $buds.menuBarBattery) {
                     Text("Show battery in the menu bar icon")

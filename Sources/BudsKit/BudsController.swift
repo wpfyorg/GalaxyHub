@@ -57,7 +57,9 @@ public final class BudsController: ObservableObject {
     @Published public private(set) var seamlessConnection = true
     @Published public private(set) var spatialAudio = false
     @Published public private(set) var headTracking = false
-    @Published public private(set) var gameMode = false
+    /// Reported by the firmware on some models. Hardware-unverified and read-only:
+    /// no write path exists in GalaxyBudsClient, so none is exposed here.
+    @Published public private(set) var callPathControl: Bool?
 
     @Published public private(set) var eqSelection: EQSelection = .off
     @Published public private(set) var customEQBands: [Int] = Array(repeating: 0, count: 9)
@@ -93,16 +95,16 @@ public final class BudsController: ObservableObject {
     @Published public private(set) var lastPacketAt: Date?
 
     @Published public var autoReconnect: Bool {
-        didSet { SettingsStore.shared.autoReconnect = autoReconnect; configureReconnectTimer() }
+        didSet { store.autoReconnect = autoReconnect; configureReconnectTimer() }
     }
     @Published public var rememberSettings: Bool {
-        didSet { SettingsStore.shared.rememberSettings = rememberSettings }
+        didSet { store.rememberSettings = rememberSettings }
     }
     @Published public var menuBarBattery: Bool {
-        didSet { SettingsStore.shared.menuBarBattery = menuBarBattery }
+        didSet { store.menuBarBattery = menuBarBattery }
     }
     @Published public var autoClaimAudio: Bool {
-        didSet { SettingsStore.shared.autoClaimAudio = autoClaimAudio }
+        didSet { store.autoClaimAudio = autoClaimAudio }
     }
 
     // MARK: Internals
@@ -113,7 +115,7 @@ public final class BudsController: ObservableObject {
     private var transport: BudsLink?
     private lazy var bluetoothTransport = IOBluetoothTransport()
     private var frameBuffer: [UInt8] = []
-    private let store = SettingsStore.shared
+    private let store: SettingsStore
     private var reconnectTimer: Timer?
     private var userDisconnected = false
     private var didHandshake = false
@@ -127,7 +129,8 @@ public final class BudsController: ObservableObject {
     private var connectionGeneration = 0
     private var fitTestGeneration = 0
 
-    public init() {
+    public init(store: SettingsStore = .shared) {
+        self.store = store
         autoReconnect = store.autoReconnect
         rememberSettings = store.rememberSettings
         menuBarBattery = store.menuBarBattery
@@ -183,7 +186,8 @@ public final class BudsController: ObservableObject {
         connect(address: last, demo: false)
     }
 
-    public func connect(address: String, demo: Bool = false, modelOverride: DeviceModel? = nil) {
+    public func connect(address: String, demo: Bool = false, modelOverride: DeviceModel? = nil,
+                        transport injectedTransport: BudsLink? = nil) {
         if link == .connecting { return }
         if !demo, bluetoothTransport.isBusy {
             lastError = "Bluetooth is still opening the previous connection. Wait a moment and try again."
@@ -213,7 +217,9 @@ public final class BudsController: ObservableObject {
         model = preferred
 
         let newTransport: BudsLink
-        if demo {
+        if let injectedTransport {
+            newTransport = injectedTransport
+        } else if demo {
             newTransport = DemoTransport()
         } else {
             newTransport = bluetoothTransport
@@ -371,8 +377,16 @@ public final class BudsController: ObservableObject {
         send(Commands.debugSKU())
         send(Commands.versionInfo())
         send(Commands.multipoint())
+        requestIdentity()
         if has(.customEqualizer) { send(Commands.customEQQuery()) }
         if has(.batteryType) { send(Commands.batteryType()) }
+    }
+
+    /// Read-only identity queries (earbud serials, case serial).
+    private func requestIdentity() {
+        guard let model, !model.legacy else { return }
+        send(Commands.debugSerial())
+        if model.supports(.cradleSerial) { send(Commands.cradleSerial()) }
     }
 
     private func restoreSavedValuesIfNeeded() {
@@ -403,7 +417,61 @@ public final class BudsController: ObservableObject {
                 setEQOff(persist: false)
             }
         }
+        restoreSound(saved)
+        restoreGestures(saved)
         didApplySaved = true
+    }
+
+    private func restoreSound(_ saved: SavedDeviceSettings) {
+        if has(.ambientCustomize), let enabled = saved.ambientCustomEnabled,
+           enabled != ambientCustomEnabled || (enabled && (saved.ambientCustomLeft != ambientCustomLeft
+                || saved.ambientCustomRight != ambientCustomRight || saved.ambientTone != ambientTone)) {
+            setAmbientCustom(enabled: enabled, left: saved.ambientCustomLeft, right: saved.ambientCustomRight,
+                             tone: saved.ambientTone, persist: false)
+        }
+        if let v = saved.sidetone, v != sidetone { setSidetone(v, persist: false) }
+        if let v = saved.extraHighAmbient, v != extraHighAmbient { setExtraHighAmbient(v, persist: false) }
+        if let v = saved.detectConversations, v != detectConversations { setDetectConversations(v, persist: false) }
+        if let v = saved.detectConversationsDuration, v != detectConversationsDuration {
+            setDetectConversationsDuration(v, persist: false)
+        }
+        if let v = saved.ancWithOneEarbud, v != ancWithOneEarbud { setANCWithOneEarbud(v, persist: false) }
+        if let v = saved.adaptiveVolume, v != adaptiveVolume { setAdaptiveVolume(v, persist: false) }
+        if let v = saved.sirenDetect, v != sirenDetect { setSirenDetect(v, persist: false) }
+        if let v = saved.autoPause, v != autoPause { setAutoPause(v, persist: false) }
+        if let v = saved.speakSeamlessly, v != speakSeamlessly { setSpeakSeamlessly(v, persist: false) }
+        if let v = saved.seamlessConnection, v != seamlessConnection { setSeamlessConnection(v, persist: false) }
+        if let v = saved.spatialAudio, v != spatialAudio { setSpatialAudio(v, persist: false) }
+        if let v = saved.headTracking, v != headTracking { setHeadTracking(v, persist: false) }
+    }
+
+    private func restoreGestures(_ saved: SavedDeviceSettings) {
+        if let v = saved.touchpadLocked, v != touchLocked { setTouchpadLocked(v, persist: false) }
+        if let v = saved.doubleTapVolume, v != doubleTapVolume { setDoubleTapVolume(v, persist: false) }
+        if has(.advancedTouch) {
+            let changed = (saved.touchSingle ?? touchSingleTap) != touchSingleTap
+                || (saved.touchDouble ?? touchDoubleTap) != touchDoubleTap
+                || (saved.touchTriple ?? touchTripleTap) != touchTripleTap
+                || (saved.touchHold ?? touchHold) != touchHold
+                || (has(.swipeGesture) && (saved.touchSwipe ?? touchSwipe) != touchSwipe)
+                || (has(.callGestures) && ((saved.touchDoubleDuringCall ?? touchDoubleTapDuringCall) != touchDoubleTapDuringCall
+                    || (saved.touchHoldDuringCall ?? touchHoldDuringCall) != touchHoldDuringCall))
+            if changed {
+                setTouchGesture(single: saved.touchSingle, double: saved.touchDouble, triple: saved.touchTriple,
+                                hold: saved.touchHold, swipe: has(.swipeGesture) ? saved.touchSwipe : nil,
+                                doubleDuringCall: has(.callGestures) ? saved.touchDoubleDuringCall : nil,
+                                holdDuringCall: has(.callGestures) ? saved.touchHoldDuringCall : nil,
+                                persist: false)
+            }
+        }
+        if let raw = saved.touchLeftAction, let a = TouchAction(rawValue: raw), a != touchLeftAction,
+           model?.touchMap[a] != nil { setTouchAction(a, left: true, persist: false) }
+        if let raw = saved.touchRightAction, let a = TouchAction(rawValue: raw), a != touchRightAction,
+           model?.touchMap[a] != nil { setTouchAction(a, left: false, persist: false) }
+        if let l = saved.cycleLeft, let r = saved.cycleRight, (l != cycleBitsLeft || r != cycleBitsRight),
+           noiseCycleCapability != nil {
+            setNoiseCycle(left: l, right: r, persist: false)
+        }
     }
 
     /// Clears the per-device snapshot at a session boundary so a new model never
@@ -417,7 +485,7 @@ public final class BudsController: ObservableObject {
         sidetone = false; extraHighAmbient = false
         detectConversations = false; detectConversationsDuration = 1; ancWithOneEarbud = true
         adaptiveVolume = false; sirenDetect = false; autoPause = true; speakSeamlessly = false
-        seamlessConnection = true; spatialAudio = false; headTracking = false; gameMode = false
+        seamlessConnection = true; spatialAudio = false; headTracking = false; callPathControl = nil
         eqSelection = .off; customEQBands = Array(repeating: 0, count: 9); customEQBandsFromDevice = false
         hotCommandEnabled = false; hotCommandLanguage = 0; hotCommandVersion = nil
         lightingStyle = 0; quickLaunch = 0; revision = 0
@@ -513,22 +581,15 @@ public final class BudsController: ObservableObject {
                 }
             }
         case MsgID.cradleSerialNumber:
-            let text = PayloadParser.parseBuildInfo(frame.payload)
-            if let text {
-                if text.contains(".") {
-                    deviceInfo.build = text
-                } else {
-                    deviceInfo.cradleSerial = text
-                }
-            }
-        case MsgID.debugBuildInfo, MsgID.debugSerialNumber:
-            if let text = PayloadParser.parseBuildInfo(frame.payload) {
-                if frame.id == MsgID.debugSerialNumber {
-                    deviceInfo.serialLeft = text
-                } else {
-                    deviceInfo.build = text
-                }
-            }
+            let cradle = PayloadParser.parseCradle(frame.payload)
+            deviceInfo.cradleVersion = cradle.version
+            deviceInfo.cradleSerial = cradle.serial
+        case MsgID.debugSerialNumber:
+            let serials = PayloadParser.parseSerials(frame.payload)
+            deviceInfo.serialLeft = serials.left
+            deviceInfo.serialRight = serials.right
+        case MsgID.debugBuildInfo:
+            if let text = PayloadParser.parseBuildInfo(frame.payload) { deviceInfo.build = text }
         case MsgID.customEqualizerRecv:
             if let data = PayloadParser.parseCustomEQ(frame.payload) {
                 // The UI indexes nine bands; a malformed table must never
@@ -623,7 +684,7 @@ public final class BudsController: ObservableObject {
         if let value = state.seamlessConnection { seamlessConnection = value }
         if let value = state.spatialAudio { spatialAudio = value }
         if let value = state.headTracking { headTracking = value }
-        if let value = state.gameMode { gameMode = value }
+        if let value = state.callPathControl { callPathControl = value }
         if let value = state.hotCommandEnabled { hotCommandEnabled = value }
         if let value = state.hotCommandLanguage { hotCommandLanguage = value }
         if let value = state.hotCommandVersion { hotCommandVersion = value }
@@ -651,8 +712,11 @@ public final class BudsController: ObservableObject {
         if let value = state.touchpad.doubleTapVolume { doubleTapVolume = value }
         if let left = state.touchpad.leftActionRaw, let action = action(forRaw: left) { touchLeftAction = action }
         if let right = state.touchpad.rightActionRaw, let action = action(forRaw: right) { touchRightAction = action }
-        if let bits = state.touchpad.cycleBitsLeft { cycleBitsLeft = bits }
-        if let bits = state.touchpad.cycleBitsRight { cycleBitsRight = bits }
+        if let raw = state.touchpad.cycleBitsRight ?? state.touchpad.cycleBitsLeft, let model {
+            let sets = NoiseCycleCodec.decode(statusByte: raw, model: model, revision: state.revision)
+            cycleBitsLeft = sets.left.rawValue
+            cycleBitsRight = sets.right.rawValue
+        }
     }
 
     private func action(forRaw raw: UInt8) -> TouchAction? {
@@ -703,6 +767,20 @@ public final class BudsController: ObservableObject {
             doubleTapVolume = value != 0
         case MsgID.setSeamlessConnection:
             seamlessConnection = value != 0
+        case MsgID.setCallPathControl:
+            if callPathControl != nil { callPathControl = value == 0 }
+        case MsgID.customizeAmbient:
+            if ack.payload.count >= 4 {
+                ambientCustomEnabled = ack.payload[0] != 0
+                ambientCustomLeft = Int(ack.payload[1])
+                ambientCustomRight = Int(ack.payload[2])
+                ambientTone = Int(ack.payload[3])
+            }
+        case MsgID.setTouchpadOtherOption:
+            if let model, let sets = NoiseCycleCodec.decode(echo: ack.payload.isEmpty ? [] : ack.payload, model: model) {
+                cycleBitsLeft = sets.left.rawValue
+                cycleBitsRight = sets.right.rawValue
+            }
         case MsgID.findMyEarbudsStart, MsgID.findMyEarbudsOnWearingStart:
             findMyBudsActive = true
         case MsgID.findMyEarbudsStop:
@@ -743,6 +821,7 @@ public final class BudsController: ObservableObject {
         send(Commands.debugSKU())
         send(Commands.versionInfo())
         send(Commands.multipoint())
+        requestIdentity()
         if has(.customEqualizer) { send(Commands.customEQQuery()) }
     }
 
@@ -799,16 +878,18 @@ public final class BudsController: ObservableObject {
         if persist { store.update(for: address ?? "") { $0.ambientVolume = clamped } }
     }
 
-    public func setAmbientCustom(enabled: Bool, left: Int? = nil, right: Int? = nil, tone: Int? = nil) {
+    public func setAmbientCustom(enabled: Bool, left: Int? = nil, right: Int? = nil, tone: Int? = nil, persist: Bool = true) {
         guard has(.ambientCustomize) else { return }
-        let l = left ?? ambientCustomLeft
-        let r = right ?? ambientCustomRight
-        let t = tone ?? ambientTone
+        let sideMax = model?.ambientCustomSideMax ?? 2
+        let l = max(0, min(sideMax, left ?? ambientCustomLeft))
+        let r = max(0, min(sideMax, right ?? ambientCustomRight))
+        let t = max(0, min(DeviceModel.ambientToneMax, tone ?? ambientTone))
         send(Commands.customAmbient(enabled: enabled, left: l, right: r, tone: t))
         ambientCustomEnabled = enabled
         ambientCustomLeft = l
         ambientCustomRight = r
         ambientTone = t
+        guard persist else { return }
         store.update(for: address ?? "") {
             $0.ambientCustomEnabled = enabled
             $0.ambientCustomLeft = l
@@ -817,73 +898,75 @@ public final class BudsController: ObservableObject {
         }
     }
 
-    public func setSidetone(_ enabled: Bool) {
+    public func setSidetone(_ enabled: Bool, persist: Bool = true) {
         guard has(.sidetone) else { return }
         send(Commands.sidetone(enabled))
         sidetone = enabled
-        store.update(for: address ?? "") { $0.sidetone = enabled }
+        if persist { store.update(for: address ?? "") { $0.sidetone = enabled } }
     }
 
-    public func setExtraHighAmbient(_ enabled: Bool) {
+    public func setExtraHighAmbient(_ enabled: Bool, persist: Bool = true) {
         guard has(.extraHighAmbient) else { return }
         send(Commands.extraHighAmbient(enabled))
         extraHighAmbient = enabled
-        store.update(for: address ?? "") { $0.extraHighAmbient = enabled }
+        if persist { store.update(for: address ?? "") { $0.extraHighAmbient = enabled } }
     }
 
-    public func setDetectConversations(_ enabled: Bool) {
+    public func setDetectConversations(_ enabled: Bool, persist: Bool = true) {
         guard has(.detectConversations) else { return }
         send(Commands.detectConversations(enabled))
         detectConversations = enabled
-        store.update(for: address ?? "") { $0.detectConversations = enabled }
+        if persist { store.update(for: address ?? "") { $0.detectConversations = enabled } }
     }
 
-    public func setDetectConversationsDuration(_ index: Int) {
+    public func setDetectConversationsDuration(_ index: Int, persist: Bool = true) {
         guard has(.detectConversations) else { return }
         let clamped = max(0, min(2, index))
         send(Commands.detectConversationsDuration(clamped))
         detectConversationsDuration = clamped
+        if persist { store.update(for: address ?? "") { $0.detectConversationsDuration = clamped } }
     }
 
-    public func setANCWithOneEarbud(_ enabled: Bool) {
+    public func setANCWithOneEarbud(_ enabled: Bool, persist: Bool = true) {
         guard has(.ancWithOneEarbud) else { return }
         send(Commands.ancWithOneEarbud(enabled))
         ancWithOneEarbud = enabled
-        store.update(for: address ?? "") { $0.ancWithOneEarbud = enabled }
+        if persist { store.update(for: address ?? "") { $0.ancWithOneEarbud = enabled } }
     }
 
-    public func setAdaptiveVolume(_ enabled: Bool) {
+    public func setAdaptiveVolume(_ enabled: Bool, persist: Bool = true) {
         guard has(.adaptiveVolume) else { return }
         send(Commands.adaptiveVolume(enabled))
         adaptiveVolume = enabled
-        store.update(for: address ?? "") { $0.adaptiveVolume = enabled }
+        if persist { store.update(for: address ?? "") { $0.adaptiveVolume = enabled } }
     }
 
-    public func setSirenDetect(_ enabled: Bool) {
+    public func setSirenDetect(_ enabled: Bool, persist: Bool = true) {
         guard has(.sirenDetect) else { return }
         send(Commands.sirenDetect(enabled))
         sirenDetect = enabled
-        store.update(for: address ?? "") { $0.sirenDetect = enabled }
+        if persist { store.update(for: address ?? "") { $0.sirenDetect = enabled } }
     }
 
-    public func setAutoPause(_ enabled: Bool) {
+    public func setAutoPause(_ enabled: Bool, persist: Bool = true) {
         guard has(.autoPause) else { return }
         send(Commands.autoPause(enabled))
         autoPause = enabled
-        store.update(for: address ?? "") { $0.autoPause = enabled }
+        if persist { store.update(for: address ?? "") { $0.autoPause = enabled } }
     }
 
-    public func setSpeakSeamlessly(_ enabled: Bool) {
+    public func setSpeakSeamlessly(_ enabled: Bool, persist: Bool = true) {
         guard has(.speakSeamlessly) else { return }
         send(Commands.speakSeamlessly(enabled))
         speakSeamlessly = enabled
+        if persist { store.update(for: address ?? "") { $0.speakSeamlessly = enabled } }
     }
 
-    public func setSeamlessConnection(_ enabled: Bool) {
+    public func setSeamlessConnection(_ enabled: Bool, persist: Bool = true) {
         guard has(.seamlessConnection) else { return }
         send(Commands.seamlessConnection(enabled))
         seamlessConnection = enabled
-        store.update(for: address ?? "") { $0.seamlessConnection = enabled }
+        if persist { store.update(for: address ?? "") { $0.seamlessConnection = enabled } }
     }
 
     // MARK: Equalizer
@@ -938,16 +1021,17 @@ public final class BudsController: ObservableObject {
 
     // MARK: Touch
 
-    public func setTouchpadLocked(_ locked: Bool) {
+    public func setTouchpadLocked(_ locked: Bool, persist: Bool = true) {
         guard has(.touchLock) else { return }
         touchLocked = locked
         sendTouchConfiguration()
-        store.update(for: address ?? "") { $0.touchpadLocked = locked }
+        if persist { store.update(for: address ?? "") { $0.touchpadLocked = locked } }
     }
 
     public func setTouchGesture(single: Bool? = nil, double: Bool? = nil, triple: Bool? = nil,
                                 hold: Bool? = nil, swipe: Bool? = nil,
-                                doubleDuringCall: Bool? = nil, holdDuringCall: Bool? = nil) {
+                                doubleDuringCall: Bool? = nil, holdDuringCall: Bool? = nil,
+                                persist: Bool = true) {
         if let single { touchSingleTap = single }
         if let double { touchDoubleTap = double }
         if let triple { touchTripleTap = triple }
@@ -956,6 +1040,7 @@ public final class BudsController: ObservableObject {
         if let doubleDuringCall { touchDoubleTapDuringCall = doubleDuringCall }
         if let holdDuringCall { touchHoldDuringCall = holdDuringCall }
         sendTouchConfiguration()
+        guard persist else { return }
         store.update(for: address ?? "") {
             $0.touchSingle = self.touchSingleTap
             $0.touchDouble = self.touchDoubleTap
@@ -967,26 +1052,47 @@ public final class BudsController: ObservableObject {
         }
     }
 
-    public func setTouchAction(_ action: TouchAction, left: Bool) {
+    public func setTouchAction(_ action: TouchAction, left: Bool, persist: Bool = true) {
         guard let raw = model?.touchMap[action] else { return }
         let leftRaw = left ? raw : (model?.touchMap[touchLeftAction] ?? 2)
         let rightRaw = left ? (model?.touchMap[touchRightAction] ?? 2) : raw
         send(Commands.touchOptions(left: leftRaw, right: rightRaw))
         if left { touchLeftAction = action } else { touchRightAction = action }
+        if persist {
+            store.update(for: address ?? "") {
+                $0.touchLeftAction = self.touchLeftAction.rawValue
+                $0.touchRightAction = self.touchRightAction.rawValue
+            }
+        }
     }
 
-    public func setDoubleTapVolume(_ enabled: Bool) {
+    public func setDoubleTapVolume(_ enabled: Bool, persist: Bool = true) {
         guard has(.doubleTapVolume) else { return }
         send(Commands.doubleTapVolume(enabled))
         doubleTapVolume = enabled
-        store.update(for: address ?? "") { $0.doubleTapVolume = enabled }
+        if persist { store.update(for: address ?? "") { $0.doubleTapVolume = enabled } }
     }
 
-    public func setNoiseCycle(left: UInt8, right: UInt8) {
-        guard has(.noiseControlCycle) else { return }
-        send(Commands.noiseControlCycle(bitsLeft: left, bitsRight: right))
-        cycleBitsLeft = left
-        cycleBitsRight = right
+    public var noiseCycleCapability: NoiseCycleCapability? {
+        model.flatMap { NoiseCycleCodec.capability(for: $0, revision: revision) }
+    }
+
+    /// Sets the touch-and-hold noise cycle. `left` and `right` are canonical
+    /// masks (`NoiseCycleModes.rawValue`); the model-specific wire encoding is
+    /// applied here. Single-side firmware uses `left` for both earbuds.
+    /// Invalid selections (fewer than two modes, unsupported modes or
+    /// combinations) send nothing.
+    public func setNoiseCycle(left: UInt8, right: UInt8, persist: Bool = true) {
+        guard let model, let cap = noiseCycleCapability else { return }
+        let l = NoiseCycleModes(rawValue: left)
+        let r = cap.perSide ? NoiseCycleModes(rawValue: right) : l
+        guard let payload = NoiseCycleCodec.encode(left: l, right: r, model: model, revision: revision) else { return }
+        send(Commands.noiseControlCycle(payload: payload))
+        cycleBitsLeft = l.rawValue
+        cycleBitsRight = r.rawValue
+        if persist {
+            store.update(for: address ?? "") { $0.cycleLeft = l.rawValue; $0.cycleRight = r.rawValue }
+        }
     }
 
     private func sendTouchConfiguration() {
@@ -1057,21 +1163,27 @@ public final class BudsController: ObservableObject {
         }
     }
 
-    public func setSpatialAudio(_ enabled: Bool) {
+    public func setSpatialAudio(_ enabled: Bool, persist: Bool = true) {
         guard has(.spatialAudio) else { return }
         send(Commands.spatialAudio(enabled))
         spatialAudio = enabled
+        if persist { store.update(for: address ?? "") { $0.spatialAudio = enabled } }
     }
 
-    public func setHeadTracking(_ enabled: Bool) {
+    public func setHeadTracking(_ enabled: Bool, persist: Bool = true) {
         guard has(.headTracking) else { return }
         send(Commands.headTracking(enabled))
         headTracking = enabled
+        if persist { store.update(for: address ?? "") { $0.headTracking = enabled } }
     }
 
-    public func setGameMode(_ enabled: Bool) {
-        send(Commands.gameMode(enabled))
-        gameMode = enabled
+    /// Call path control. GalaxyBudsClient writes the inverted boolean
+    /// (`!enabled`); `Commands.callPathControl` does the same. Only offered when
+    /// the earbuds reported the field in their status, which is revision gated.
+    public func setCallPathControl(_ enabled: Bool) {
+        guard callPathControl != nil, model?.legacy == false else { return }
+        send(Commands.callPathControl(enabled))
+        callPathControl = enabled
     }
 
     public func setModelOverride(_ id: DeviceModelID?) {

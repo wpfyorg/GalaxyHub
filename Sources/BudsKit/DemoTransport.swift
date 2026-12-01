@@ -50,6 +50,10 @@ public final class DemoTransport: BudsLink {
                 self.emit(id: MsgID.acknowledgement, payload: [frame.id])
             case MsgID.debugSKU:
                 self.emit(id: MsgID.debugSKU, payload: Array("SM-R630NZA AINU".utf8) + Array("SM-R630NZA AINU".utf8))
+            case MsgID.debugSerialNumber:
+                self.emit(id: MsgID.debugSerialNumber, payload: Array("R9DEMO00001".utf8) + Array("R9DEMO00002".utf8))
+            case MsgID.cradleSerialNumber:
+                self.emit(id: MsgID.cradleSerialNumber, payload: Array("R630XXU0A".utf8) + Array("R9DEMOCASE1".utf8))
             case MsgID.versionInfo:
                 self.emitVersionLong()
             case MsgID.customEqualizerRecv:
@@ -64,7 +68,8 @@ public final class DemoTransport: BudsLink {
                  MsgID.setDetectConversations, MsgID.setSidetone, MsgID.setAncWithOneEarbud,
                  MsgID.outsideDoubleTap, MsgID.extraHighAmbient, MsgID.adaptiveEQVolume,
                  MsgID.sirenDetect, MsgID.pauseMediaWhenOneBudRemoved, MsgID.setSpeakSeamlessly,
-                 MsgID.customizeAmbient, MsgID.equalizer, MsgID.setSpatialAudio:
+                 MsgID.customizeAmbient, MsgID.equalizer, MsgID.setSpatialAudio,
+                 MsgID.setTouchpadOtherOption, MsgID.setTouchpadOption, MsgID.setCallPathControl:
                 self.emit(id: MsgID.acknowledgement, payload: [frame.id] + frame.payload)
             case MsgID.findMyEarbudsStart, MsgID.findMyEarbudsOnWearingStart:
                 self.findActive = true
